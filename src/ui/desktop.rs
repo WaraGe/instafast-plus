@@ -455,7 +455,7 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         } else {
                             "instagram_light".to_owned()
                         };
-                        store.save(&next).map(|()| {
+                        store.save(&next).map_err(anyhow::Error::from).map(|()| {
                             options.config = next;
                             dispatch_browser_config(
                                 browser.as_ref(),
@@ -471,7 +471,7 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         next.ghost_direct = enable;
                         next.ghost_live = enable;
                         next.anti_typing = enable;
-                        store.save(&next).map(|()| {
+                        store.save(&next).map_err(anyhow::Error::from).map(|()| {
                             options.config = next;
                             dispatch_browser_config(
                                 browser.as_ref(),
@@ -686,17 +686,21 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
             }
             Event::UserEvent(DesktopEvent::DownloadCompleted(path)) => {
                 extra.recent_download_gen = extra.recent_download_gen.wrapping_add(1);
-                let gen = extra.recent_download_gen;
-                extra.recent_download = Some((gen, path));
+                let dl_gen = extra.recent_download_gen;
+                extra.recent_download = Some((dl_gen, path));
                 let p = proxy.clone();
                 options.tokio_rt.spawn(async move {
                     tokio::time::sleep(Duration::from_secs(3)).await;
-                    let _ = p.send_event(DesktopEvent::ClearRecentDownload(gen));
+                    let _ = p.send_event(DesktopEvent::ClearRecentDownload(dl_gen));
                 });
                 refresh = true;
             }
-            Event::UserEvent(DesktopEvent::ClearRecentDownload(gen)) => {
-                if extra.recent_download.as_ref().is_some_and(|(g, _)| *g == gen) {
+            Event::UserEvent(DesktopEvent::ClearRecentDownload(dl_gen)) => {
+                if extra
+                    .recent_download
+                    .as_ref()
+                    .is_some_and(|(g, _)| *g == dl_gen)
+                {
                     extra.recent_download = None;
                     refresh = true;
                 }
