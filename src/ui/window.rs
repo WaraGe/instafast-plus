@@ -342,11 +342,12 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     nav_group.set_valign(Align::Center);
     nav_group.set_margin_end(14);
 
+    let is_en = initial_config.language == crate::core::config::Language::En;
     let back_img = make_icon_image(IconName::ArrowBack, 18, &initial_palette.text);
     let back_btn = Button::new();
     back_btn.set_child(Some(&back_img));
     back_btn.add_css_class("if-top-nav-btn");
-    back_btn.set_tooltip_text(Some("Voltar"));
+    back_btn.set_tooltip_text(Some(if is_en { "Back" } else { "Voltar" }));
     {
         let tx = action_tx.clone();
         back_btn.connect_clicked(move |_| {
@@ -358,7 +359,7 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     let fwd_btn = Button::new();
     fwd_btn.set_child(Some(&fwd_img));
     fwd_btn.add_css_class("if-top-nav-btn");
-    fwd_btn.set_tooltip_text(Some("Avançar"));
+    fwd_btn.set_tooltip_text(Some(if is_en { "Forward" } else { "Avançar" }));
     {
         let tx = action_tx.clone();
         fwd_btn.connect_clicked(move |_| {
@@ -370,7 +371,7 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     let reload_btn = Button::new();
     reload_btn.set_child(Some(&reload_img));
     reload_btn.add_css_class("if-top-nav-btn");
-    reload_btn.set_tooltip_text(Some("Recarregar"));
+    reload_btn.set_tooltip_text(Some(if is_en { "Reload" } else { "Recarregar" }));
     {
         let tx = action_tx.clone();
         reload_btn.connect_clicked(move |_| {
@@ -389,12 +390,20 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     search_pill.set_valign(Align::Center);
     search_pill.set_margin_start(22);
     search_pill.set_margin_end(22);
-    search_pill.set_tooltip_text(Some("Abrir busca e comandos rápidos (Ctrl+K)"));
+    search_pill.set_tooltip_text(Some(if is_en {
+        "Open search & quick commands (Ctrl+K)"
+    } else {
+        "Abrir busca e comandos rápidos (Ctrl+K)"
+    }));
 
     let search_inner = GtkBox::new(Orientation::Horizontal, 10);
     search_inner.set_valign(Align::Center);
     let search_img = make_icon_image(IconName::Search, 16, &initial_palette.text_secondary);
-    let search_lbl = Label::new(Some("Buscar perfis ou comandos..."));
+    let search_lbl = Label::new(Some(if is_en {
+        "Search profiles or commands..."
+    } else {
+        "Buscar perfis ou comandos..."
+    }));
     search_lbl.add_css_class("if-search-placeholder");
     search_lbl.set_hexpand(true);
     search_lbl.set_halign(Align::Start);
@@ -427,7 +436,11 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     let ghost_pill_btn = Button::new();
     ghost_pill_btn.add_css_class("if-top-pill");
     ghost_pill_btn.set_valign(Align::Center);
-    ghost_pill_btn.set_tooltip_text(Some("Alternar Modo Fantasma (Stories/Direct/Live)"));
+    ghost_pill_btn.set_tooltip_text(Some(if is_en {
+        "Toggle Ghost Mode (Stories/Direct/Live)"
+    } else {
+        "Alternar Modo Fantasma (Stories/Direct/Live)"
+    }));
     let ghost_inner = GtkBox::new(Orientation::Horizontal, 8);
     ghost_inner.set_valign(Align::Center);
     let ghost_dot = GtkBox::new(Orientation::Horizontal, 0);
@@ -450,7 +463,11 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     let account_btn = Button::new();
     account_btn.add_css_class("if-top-pill");
     account_btn.set_valign(Align::Center);
-    account_btn.set_tooltip_text(Some("Gerenciar contas isoladas"));
+    account_btn.set_tooltip_text(Some(if is_en {
+        "Manage isolated accounts"
+    } else {
+        "Gerenciar contas isoladas"
+    }));
     let account_inner = GtkBox::new(Orientation::Horizontal, 8);
     account_inner.set_valign(Align::Center);
     let account_top_img = make_icon_image(IconName::ProfileOutline, 16, &initial_palette.text);
@@ -552,12 +569,12 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     dl_toast_label.set_max_width_chars(38);
     dl_toast_box.append(&dl_toast_label);
 
-    let dl_open_file_btn = Button::with_label("Abrir conteúdo");
+    let dl_open_file_btn = Button::with_label(if is_en { "Open file" } else { "Abrir conteúdo" });
     dl_open_file_btn.add_css_class("if-toast-action-btn");
     dl_open_file_btn.add_css_class("if-toast-action-primary");
     dl_toast_box.append(&dl_open_file_btn);
 
-    let dl_open_folder_btn = Button::with_label("Abrir local");
+    let dl_open_folder_btn = Button::with_label(if is_en { "Open folder" } else { "Abrir local" });
     dl_open_folder_btn.add_css_class("if-toast-action-btn");
     dl_toast_box.append(&dl_open_folder_btn);
 
@@ -1912,8 +1929,15 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             win_c.is_visible(),
                             counters_c.borrow().active_downloads,
                         ));
+                        let is_en_toast = next.language == crate::core::config::Language::En;
                         toast_fn(if next.ghost_story {
-                            "Modo Fantasma ATIVADO.".to_owned()
+                            if is_en_toast {
+                                "Ghost Mode ENABLED.".to_owned()
+                            } else {
+                                "Modo Fantasma ATIVADO.".to_owned()
+                            }
+                        } else if is_en_toast {
+                            "Ghost Mode DISABLED.".to_owned()
                         } else {
                             "Modo Fantasma DESATIVADO.".to_owned()
                         });
@@ -2471,10 +2495,11 @@ fn sync_topbar_visuals(
         || config.ghost_direct
         || config.anti_typing
         || config.hide_online_status;
+    let is_en = config.language == crate::core::config::Language::En;
     if any_ghost {
         ghost_pill_btn.add_css_class("ghost-on");
         ghost_dot.set_visible(true);
-        ghost_top_lbl.set_text("Fantasma");
+        ghost_top_lbl.set_text(if is_en { "Ghost" } else { "Fantasma" });
         update_icon_image(ghost_top_img, IconName::Ghost, 15, &p.accent);
     } else {
         ghost_pill_btn.remove_css_class("ghost-on");
@@ -2485,16 +2510,27 @@ fn sync_topbar_visuals(
 }
 
 fn active_account_label(config: &AppConfig) -> String {
+    let is_en = config.language == crate::core::config::Language::En;
     config
         .active_account()
         .map(|a| {
             if a.username_hint.trim().is_empty() {
-                a.display_name.clone()
+                if is_en && a.display_name == "Principal" {
+                    "Primary".to_owned()
+                } else {
+                    a.display_name.clone()
+                }
             } else {
                 format!("@{}", a.username_hint)
             }
         })
-        .unwrap_or_else(|| "Principal".to_owned())
+        .unwrap_or_else(|| {
+            if is_en {
+                "Primary".to_owned()
+            } else {
+                "Principal".to_owned()
+            }
+        })
 }
 
 fn tray_state_from(config: &AppConfig, visible: bool, active_downloads: u32) -> TrayState {
@@ -2503,7 +2539,15 @@ fn tray_state_from(config: &AppConfig, visible: bool, active_downloads: u32) -> 
         ghost_mode: config.ghost_story || config.ghost_direct || config.ghost_live,
         app_lock_enabled: config.app_lock_enabled,
         active_downloads,
-        tooltip_detail: format!("Conta: {}", active_account_label(config)),
+        tooltip_detail: format!(
+            "{}: {}",
+            if config.language == crate::core::config::Language::En {
+                "Account"
+            } else {
+                "Conta"
+            },
+            active_account_label(config)
+        ),
     }
 }
 
@@ -2675,14 +2719,21 @@ impl ViewOnceCtx {
                     if !archived.reused_existing {
                         ctx.bump_vault_counter_and_refresh();
                         if c.anti_view_once_download {
-                            ctx.emit_toast(format!(
-                                "Anti-View Once: mídia de {sender} arquivada no Cofre."
-                            ));
+                            let is_en = c.language == crate::core::config::Language::En;
+                            ctx.emit_toast(if is_en {
+                                format!("Anti-View Once: media from {sender} archived in Vault.")
+                            } else {
+                                format!("Anti-View Once: mídia de {sender} arquivada no Cofre.")
+                            });
                             if c.notifications_enabled {
                                 let _ = ctx.vault.notify(
                                     NotificationKind::ViewOnceCaptured,
-                                    "Mídia temporária salva",
-                                    &format!("De {sender}"),
+                                    if is_en {
+                                        "Temporary media saved"
+                                    } else {
+                                        "Mídia temporária salva"
+                                    },
+                                    &format!("{} {sender}", if is_en { "From" } else { "De" }),
                                 );
                             }
                         }

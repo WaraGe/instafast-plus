@@ -6,17 +6,114 @@
 //! Copy Bio/Username, Unfollow Tracker sample lists) so every InstaFast Plus
 //! feature can be exercised offline.
 
-use crate::core::config::AppConfig;
+use crate::core::config::{AppConfig, Language};
 use crate::mods::themes;
 
 /// Builds the complete self-contained HTML document for `--demo` mode.
 pub fn build_demo_html(config: &AppConfig) -> String {
     let theme_css = themes::web_css(config);
     let palette = themes::resolve_palette(config);
+    let en = config.language == Language::En;
+    let html_lang = if en { "en" } else { "pt-BR" };
+    let lbl_profile = if en { "Profile" } else { "Perfil" };
+    let lbl_activity = if en { "Activity" } else { "Atividade" };
+    let lbl_create = if en { "Create" } else { "Criar" };
+    let lbl_more = if en { "More" } else { "Mais" };
+    let lbl_sponsored = if en { "Sponsored" } else { "Patrocinado" };
+    let lbl_like = if en { "Like" } else { "Curtir" };
+    let lbl_liked = if en { "Liked" } else { "Curtido" };
+    let lbl_sunset = if en {
+        "Sunset in SP%20%E2%80%94%20Triple-Tap%20or%20Long-Press"
+    } else {
+        "P%C3%B4r%20do%20sol%20em%20SP%20%E2%80%94%20Triple-Tap%20ou%20Long-Press"
+    };
+    let lbl_carousel_1 = if en { "Carousel (1/3)" } else { "Carrossel (1/3)" };
+    let lbl_prev = if en { "◀ Previous" } else { "◀ Anterior" };
+    let lbl_next = if en { "Next ▶" } else { "Próximo ▶" };
+    let lbl_slide_1 = if en { "Slide 1 of 3" } else { "Slide 1 de 3" };
+    let lbl_slide_word = if en { "of" } else { "de" };
+    let lbl_carousel_word = if en { "Carousel" } else { "Carrossel" };
+    let lbl_carousel_cap = if en {
+        "Official Instagram Dark palette (#000000 / #121212 / #262626) + original gradient."
+    } else {
+        "Paleta oficial do Instagram Dark (#000000 / #121212 / #262626) + gradiente original."
+    };
+    let lbl_story_music = if en {
+        "ana.foto • Story with Music 🎵"
+    } else {
+        "ana.foto • Story com Música 🎵"
+    };
+    let lbl_test_ghost_story = if en { "Test Ghost Story" } else { "Testar Ghost Story" };
+    let lbl_test_ghost_live = if en { "Test Ghost Live" } else { "Testar Ghost Live" };
+    let lbl_direct_with = if en {
+        "Direct with @ana.foto"
+    } else {
+        "Direct com @ana.foto"
+    };
+    let lbl_sim_antidel = if en {
+        "Simulate Anti-Delete"
+    } else {
+        "Simular Anti-Delete"
+    };
+    let lbl_sim_vo = if en {
+        "Simulate View-Once"
+    } else {
+        "Simular View-Once"
+    };
+    let lbl_sim_dgw = if en {
+        "Simulate DGW Frame"
+    } else {
+        "Simular Frame DGW"
+    };
+    let lbl_dm_reply = if en {
+        "Yes! All running natively in Rust + GTK4 + WebKitGTK 6."
+    } else {
+        "Sim! Tudo rodando nativo em Rust + GTK4 + WebKitGTK 6."
+    };
+    let lbl_voice_msg = if en {
+        "Voice message (0:14)"
+    } else {
+        "Mensagem de áudio (0:14)"
+    };
+    let lbl_vo_photo = if en {
+        "You received a photo. Use the Instagram app to view."
+    } else {
+        "Você recebeu uma foto. Use o app do Instagram para ver."
+    };
+    let lbl_vo_video = if en {
+        "You received a video. Open the Instagram app to view."
+    } else {
+        "Você recebeu um vídeo. Abra no app do Instagram para ver."
+    };
+    let lbl_private_chat = if en {
+        "Private Chat (thread_vip)"
+    } else {
+        "Conversa Privada (thread_vip)"
+    };
+    let lbl_private_body = if en {
+        "Protected content when thread_vip is in locked or hidden chats."
+    } else {
+        "Conteúdo protegido quando thread_vip está em conversas bloqueadas ou ocultas."
+    };
+    let lbl_bio = if en {
+        "Rust & Linux Developer • Creator of InstaFast Plus • Click and hold avatar to view in full resolution."
+    } else {
+        "Desenvolvedor Rust & Linux • Criador do InstaFast Plus • Clique na foto para ampliar em resolução máxima."
+    };
+    let lbl_uf_sample = if en {
+        "Followers Sample (Unfollow Tracker)"
+    } else {
+        "Amostra de Seguidores (Unfollow Tracker)"
+    };
+    let lbl_deleted_pill = if en {
+        "Deleted (preserved)"
+    } else {
+        "Apagada (preservada)"
+    };
 
     format!(
         r##"<!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="{html_lang}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -342,18 +439,18 @@ article.if-post {{
       <span>Direct</span>
       <span class="if-nav-badge">4</span>
     </button>
-    <button class="if-tab-btn" data-tab-btn="profile" aria-label="Perfil">
+    <button class="if-tab-btn" data-tab-btn="profile" aria-label="{lbl_profile}">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 19.5a7.5 7.5 0 0 1 14.4 0"/></svg>
-      <span>Perfil</span>
-      <span class="if-nav-dot" title="Atividade"></span>
+      <span>{lbl_profile}</span>
+      <span class="if-nav-dot" title="{lbl_activity}"></span>
     </button>
-    <button class="if-tab-btn" type="button" onclick="switchTab('stories')" aria-label="Criar" title="Criar">
+    <button class="if-tab-btn" type="button" onclick="switchTab('stories')" aria-label="{lbl_create}" title="{lbl_create}">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
     </button>
     <button class="if-tab-btn" type="button" onclick="switchTab('feed')" aria-label="Menu" title="Menu">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
     </button>
-    <button class="if-tab-btn" type="button" onclick="switchTab('direct')" aria-label="Mais" title="Mais">
+    <button class="if-tab-btn" type="button" onclick="switchTab('direct')" aria-label="{lbl_more}" title="{lbl_more}">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="4" width="6" height="6" rx="1.6"/><rect x="4" y="13.5" width="6" height="6" rx="1.6"/><rect x="14" y="13.5" width="6" height="6" rx="1.6"/></svg>
     </button>
   </nav>
@@ -372,13 +469,13 @@ article.if-post {{
         <span>rust.br</span>
       </div>
       <div class="if-story-ring" data-if-ad-kind="story">
-        <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Crect width='120' height='120' fill='%23444'/%3E%3Ctext x='60' y='68' text-anchor='middle' fill='white' font-size='22' font-family='sans-serif'%3EAD%3C/text%3E%3C/svg%3E" alt="Anúncio" />
-        <span>Patrocinado</span>
+        <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Crect width='120' height='120' fill='%23444'/%3E%3Ctext x='60' y='68' text-anchor='middle' fill='white' font-size='22' font-family='sans-serif'%3EAD%3C/text%3E%3C/svg%3E" alt="Ad" />
+        <span>{lbl_sponsored}</span>
       </div>
     </div>
 
     <!-- Feed Photo Post -->
-    <article class="if-post" data-if-media-type="feed_photo" data-username="ana.foto" data-filename="ana_sunset_hd.svg" data-media-url="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1080' height='720'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23833AB4'/%3E%3Cstop offset='50%25' stop-color='%23E1306C'/%3E%3Cstop offset='100%25' stop-color='%23FCAF45'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='1080' height='720' fill='url(%23s)'/%3E%3Ctext x='540' y='360' text-anchor='middle' fill='white' font-size='46' font-family='sans-serif'%3EFoto Feed 4K (Toque triplo ou Baixar)%3C/text%3E%3C/svg%3E">
+    <article class="if-post" data-if-media-type="feed_photo" data-username="ana.foto" data-filename="ana_sunset_hd.svg" data-media-url="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1080' height='720'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23833AB4'/%3E%3Cstop offset='50%25' stop-color='%23E1306C'/%3E%3Cstop offset='100%25' stop-color='%23FCAF45'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='1080' height='720' fill='url(%23s)'/%3E%3Ctext x='540' y='360' text-anchor='middle' fill='white' font-size='46' font-family='sans-serif'%3E4K%20Feed%20Photo%3C/text%3E%3C/svg%3E">
       <div class="if-post-header">
         <div class="if-post-author">
           <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Crect width='64' height='64' fill='%23C13584'/%3E%3Ctext x='32' y='40' text-anchor='middle' fill='white' font-size='24' font-family='sans-serif'%3EA%3C/text%3E%3C/svg%3E" alt="ana.foto" />
@@ -388,17 +485,17 @@ article.if-post {{
       </div>
       <div class="if-post-media">
         <img
-          src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='560'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23833AB4'/%3E%3Cstop offset='50%25' stop-color='%23E1306C'/%3E%3Cstop offset='100%25' stop-color='%23FCAF45'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='900' height='560' fill='url(%23s)'/%3E%3Ctext x='450' y='280' text-anchor='middle' fill='white' font-size='34' font-family='sans-serif'%3EP%C3%B4r do sol em SP — Triple-Tap ou Long-Press%3C/text%3E%3C/svg%3E"
-          data-max-src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1600' height='1000'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23833AB4'/%3E%3Cstop offset='50%25' stop-color='%23E1306C'/%3E%3Cstop offset='100%25' stop-color='%23FCAF45'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='1600' height='1000' fill='url(%23s)'/%3E%3Ctext x='800' y='500' text-anchor='middle' fill='white' font-size='54' font-family='sans-serif'%3EResolu%C3%A7%C3%A3o M%C3%A1xima (1600x1000)%3C/text%3E%3C/svg%3E"
-          data-if-preview-src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='260'%3E%3Crect width='400' height='260' fill='%23E1306C'/%3E%3Ctext x='200' y='135' text-anchor='middle' fill='white' font-size='22' font-family='sans-serif'%3EPr%C3%A9-visualiza%C3%A7%C3%A3o%3C/text%3E%3C/svg%3E"
-          alt="Pôr do sol em SP"
+          src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='560'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23833AB4'/%3E%3Cstop offset='50%25' stop-color='%23E1306C'/%3E%3Cstop offset='100%25' stop-color='%23FCAF45'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='900' height='560' fill='url(%23s)'/%3E%3Ctext x='450' y='280' text-anchor='middle' fill='white' font-size='34' font-family='sans-serif'%3E{lbl_sunset}%3C/text%3E%3C/svg%3E"
+          data-max-src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1600' height='1000'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23833AB4'/%3E%3Cstop offset='50%25' stop-color='%23E1306C'/%3E%3Cstop offset='100%25' stop-color='%23FCAF45'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='1600' height='1000' fill='url(%23s)'/%3E%3Ctext x='800' y='500' text-anchor='middle' fill='white' font-size='54' font-family='sans-serif'%3EMax%20Resolution%20(1600x1000)%3C/text%3E%3C/svg%3E"
+          data-if-preview-src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='260'%3E%3Crect width='400' height='260' fill='%23E1306C'/%3E%3Ctext x='200' y='135' text-anchor='middle' fill='white' font-size='22' font-family='sans-serif'%3EPreview%3C/text%3E%3C/svg%3E"
+          alt="Sunset"
         />
       </div>
       <div class="if-post-body">
         <div class="if-actions-row" data-if-actions="1">
           <button class="if-inline-btn" type="button" onclick="toggleLikeBtn(this)" data-liked="0">
             <svg class="if-icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.4s-7.5-4.7-9.5-9.2C.9 7.6 3.2 4 6.8 4c2.1 0 3.9 1.1 5.2 2.8C13.3 5.1 15.1 4 17.2 4c3.6 0 5.9 3.6 4.3 7.2-2 4.5-9.5 9.2-9.5 9.2Z"/></svg>
-            <span>Curtir</span>
+            <span>{lbl_like}</span>
           </button>
         </div>
         <div class="if-caption-block">
@@ -418,10 +515,10 @@ article.if-post {{
         <div class="if-post-author">
           <span>loja.promo</span>
         </div>
-        <span style="font-size:12px;color:var(--if-warning);">Patrocinado</span>
+        <span style="font-size:12px;color:var(--if-warning);">{lbl_sponsored}</span>
       </div>
       <div class="if-post-body">
-        <p>Anúncio patrocinado de teste — ocultado automaticamente pelo bloqueador de anúncios do InstaFast Plus.</p>
+        <p>{lbl_sponsored}</p>
       </div>
     </article>
 
@@ -431,21 +528,21 @@ article.if-post {{
         <div class="if-post-author">
           <span>design.daily</span>
         </div>
-        <span style="font-size:12px;color:var(--if-text-secondary);">Carrossel (1/3)</span>
+        <span style="font-size:12px;color:var(--if-text-secondary);">{lbl_carousel_1}</span>
       </div>
       <div class="if-post-media">
-        <img id="carousel-img" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='500'%3E%3Crect width='900' height='500' fill='%23121212'/%3E%3Ctext x='450' y='255' text-anchor='middle' fill='%23FCAF45' font-size='36' font-family='sans-serif'%3ECarrossel Slide 1 / 3%3C/text%3E%3C/svg%3E" alt="Carrossel Slide 1" />
+        <img id="carousel-img" src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='500'%3E%3Crect width='900' height='500' fill='%23121212'/%3E%3Ctext x='450' y='255' text-anchor='middle' fill='%23FCAF45' font-size='36' font-family='sans-serif'%3E{lbl_carousel_word} Slide 1 / 3%3C/text%3E%3C/svg%3E" alt="Carousel Slide 1" />
       </div>
       <div class="if-carousel-nav">
-        <button class="if-inline-btn" type="button" onclick="stepCarousel(-1)">◀ Anterior</button>
-        <span id="carousel-counter">Slide 1 de 3</span>
-        <button class="if-inline-btn" type="button" onclick="stepCarousel(1)">Próximo ▶</button>
+        <button class="if-inline-btn" type="button" onclick="stepCarousel(-1)">{lbl_prev}</button>
+        <span id="carousel-counter">{lbl_slide_1}</span>
+        <button class="if-inline-btn" type="button" onclick="stepCarousel(1)">{lbl_next}</button>
       </div>
       <div class="if-post-body">
         <div class="if-actions-row" data-if-actions="1"></div>
         <div class="if-caption-block">
           <strong>design.daily</strong>
-          <span data-if-caption="1">Paleta oficial do Instagram Dark (#000000 / #121212 / #262626) + gradiente original.</span>
+          <span data-if-caption="1">{lbl_carousel_cap}</span>
         </div>
       </div>
     </article>
@@ -455,16 +552,16 @@ article.if-post {{
   <section id="view-stories" class="if-view">
     <div class="if-story-viewer" data-if-media-type="story_music" data-username="ana.foto" data-filename="story_music_ana.svg" data-audio-url="https://cdn.example.invalid/story-track.mp3">
       <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong>ana.foto • Story com Música 🎵</strong>
-        <button class="if-inline-btn" type="button" onclick="testGhostStory()">Testar Ghost Story</button>
+        <strong>{lbl_story_music}</strong>
+        <button class="if-inline-btn" type="button" onclick="testGhostStory()">{lbl_test_ghost_story}</button>
       </div>
-      <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='540' height='760'%3E%3Cdefs%3E%3ClinearGradient id='st' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23833AB4'/%3E%3Cstop offset='50%25' stop-color='%23C13584'/%3E%3Cstop offset='100%25' stop-color='%23F77737'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='540' height='760' fill='url(%23st)'/%3E%3Ctext x='270' y='360' text-anchor='middle' fill='white' font-size='32' font-family='sans-serif'%3EStory %2B %C3%81udio Original%3C/text%3E%3Ctext x='270' y='410' text-anchor='middle' fill='%23FCAF45' font-size='20' font-family='sans-serif'%3EModo Fantasma Ativo%3C/text%3E%3C/svg%3E" alt="Story com música" />
+      <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='540' height='760'%3E%3Cdefs%3E%3ClinearGradient id='st' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23833AB4'/%3E%3Cstop offset='50%25' stop-color='%23C13584'/%3E%3Cstop offset='100%25' stop-color='%23F77737'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='540' height='760' fill='url(%23st)'/%3E%3Ctext x='270' y='360' text-anchor='middle' fill='white' font-size='32' font-family='sans-serif'%3EStory %2B Music%3C/text%3E%3Ctext x='270' y='410' text-anchor='middle' fill='%23FCAF45' font-size='20' font-family='sans-serif'%3EGhost Mode%3C/text%3E%3C/svg%3E" alt="Story with music" />
       <div class="if-actions-row" data-if-actions="1"></div>
     </div>
 
     <div class="if-story-viewer" data-if-media-type="highlight" data-username="ana.foto" data-filename="highlight_viagens.svg">
-      <strong>Destaque • Viagens</strong>
-      <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='540' height='300'%3E%3Crect width='540' height='300' fill='%231C1C1C'/%3E%3Ctext x='270' y='155' text-anchor='middle' fill='%23F5F5F5' font-size='28' font-family='sans-serif'%3EDestaque (Highlight)%3C/text%3E%3C/svg%3E" alt="Highlight" />
+      <strong>Highlight • Travel</strong>
+      <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='540' height='300'%3E%3Crect width='540' height='300' fill='%231C1C1C'/%3E%3Ctext x='270' y='155' text-anchor='middle' fill='%23F5F5F5' font-size='28' font-family='sans-serif'%3EHighlight%3C/text%3E%3C/svg%3E" alt="Highlight" />
       <div class="if-actions-row" data-if-actions="1"></div>
     </div>
   </section>
@@ -473,14 +570,14 @@ article.if-post {{
   <section id="view-reels" class="if-view">
     <div class="if-reel-card" data-if-media-type="reel" data-username="rust.br" data-filename="reel_rust_linux.mp4" data-media-url="https://cdn.example.invalid/reel_rust_linux.mp4">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <strong>@rust.br • Reels (Áudio ativado + barra de progresso)</strong>
-        <button class="if-inline-btn" type="button" onclick="testGhostLive()">Testar Ghost Live</button>
+        <strong>@rust.br • Reels</strong>
+        <button class="if-inline-btn" type="button" onclick="testGhostLive()">{lbl_test_ghost_live}</button>
       </div>
       <video controls playsinline poster="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='640' height='360'%3E%3Cdefs%3E%3ClinearGradient id='r' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23000000'/%3E%3Cstop offset='100%25' stop-color='%23E1306C'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='640' height='360' fill='url(%23r)'/%3E%3Ctext x='320' y='185' text-anchor='middle' fill='white' font-size='28' font-family='sans-serif'%3EReel Demo — -5s / %2B5s%3C/text%3E%3C/svg%3E"></video>
       <div class="if-actions-row" data-if-actions="1" style="margin-top:10px;"></div>
     </div>
     <div class="if-reel-card" data-if-ad-kind="reel">
-      <strong>Patrocinado • Reels Ad (bloqueado quando Bloquear Anúncios em Reels está ativo)</strong>
+      <strong>{lbl_sponsored} • Reels Ad</strong>
     </div>
   </section>
 
@@ -491,12 +588,12 @@ article.if-post {{
         <div class="if-thread-header">
           <strong style="display:inline-flex;align-items:center;gap:6px;">
             <svg class="if-icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4.5 10.6 14.9"/><path d="M21 4.5 14.3 20.5 10.6 14.9 3.5 11.2 21 4.5Z"/></svg>
-            Direct com @ana.foto
+            {lbl_direct_with}
           </strong>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="if-inline-btn" type="button" onclick="simulateAntiDelete()">Simular Anti-Delete</button>
-            <button class="if-inline-btn" type="button" onclick="simulateViewOnce()">Simular View-Once</button>
-            <button class="if-inline-btn" type="button" onclick="simulateDgwRavenFrame()">Simular Frame DGW</button>
+            <button class="if-inline-btn" type="button" onclick="simulateAntiDelete()">{lbl_sim_antidel}</button>
+            <button class="if-inline-btn" type="button" onclick="simulateViewOnce()">{lbl_sim_vo}</button>
+            <button class="if-inline-btn" type="button" onclick="simulateDgwRavenFrame()">{lbl_sim_dgw}</button>
           </div>
         </div>
         <div class="if-direct-thread-body" data-if-direct-messages="1">
@@ -504,26 +601,26 @@ article.if-post {{
             <span data-if-msg-text="1">Hey! Did you test the Ghost Direct and Anti-Delete features yet?</span>
           </div>
           <div class="if-msg-bubble if-msg-out" data-if-direct-msg="1" data-message-id="dm_102" data-if-bubble="out">
-            <span data-if-msg-text="1">Sim! Tudo rodando nativo em Rust + GTK4 + WebKitGTK 6.</span>
+            <span data-if-msg-text="1">{lbl_dm_reply}</span>
           </div>
           <div class="if-msg-bubble if-msg-in if-audio-msg" data-if-media-type="audio_message" data-media-url="https://cdn.example.invalid/voice_note.m4a" data-username="ana.foto">
             <span style="display:inline-flex;align-items:center;gap:6px;">
               <svg class="if-icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
-              Mensagem de áudio (0:14)
+              {lbl_voice_msg}
             </span>
             <span data-if-actions="1"></span>
           </div>
           <div class="if-msg-bubble if-msg-in if-direct-media" data-if-media-type="view_once" data-message-id="mid.$demo_vo_img_1" data-media-url="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANklEQVR42mNottpCU8QwasGoBaMW0MGChwY5NEWjFoxaMGrBsLDgz3pXmqJRC0YtGLVgOFgAAOXmg3sSXQrGAAAAAElFTkSuQmCC" data-username="ana.foto">
             <span style="display:inline-flex;align-items:center;gap:6px;">
               <svg class="if-icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg>
-              Você recebeu uma foto. Use o app do Instagram para ver.
+              {lbl_vo_photo}
             </span>
             <span data-if-actions="1"></span>
           </div>
           <div class="if-msg-bubble if-msg-in if-direct-media" data-if-media-type="view_once" data-message-id="mid.$demo_vo_vid_1" data-media-url="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAMElEQVR42mOQKP9EU8QwasGoBaMWjFowasGQsKDZagtN0agFoxaMWjBqwagFQ8ICAFN55EywnbrWAAAAAElFTkSuQmCC" data-username="ana.foto">
             <span style="display:inline-flex;align-items:center;gap:6px;">
               <svg class="if-icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
-              Você recebeu um vídeo. Abra no app do Instagram para ver.
+              {lbl_vo_video}
             </span>
             <span data-if-actions="1"></span>
           </div>
@@ -534,12 +631,12 @@ article.if-post {{
         <div class="if-thread-header">
           <strong style="display:inline-flex;align-items:center;gap:6px;">
             <svg class="if-icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-            Conversa Privada (thread_vip)
+            {lbl_private_chat}
           </strong>
         </div>
         <div class="if-direct-thread-body" data-if-direct-messages="1">
           <div class="if-msg-bubble if-msg-in" data-if-direct-msg="1" data-message-id="dm_vip_1">
-            <span data-if-msg-text="1">Conteúdo protegido quando thread_vip está em conversas bloqueadas ou ocultas.</span>
+            <span data-if-msg-text="1">{lbl_private_body}</span>
           </div>
         </div>
       </div>
@@ -561,14 +658,14 @@ article.if-post {{
             <strong data-if-username="1" style="font-size:20px;">@lucas.dev</strong>
           </div>
           <p class="if-profile-bio" data-if-bio="1" style="margin:8px 0;color:var(--if-text-secondary);">
-            Desenvolvedor Rust & Linux • Criador do InstaFast Plus • Clique na foto para ampliar em resolução máxima.
+            {lbl_bio}
           </p>
           <div class="if-actions-row" data-if-profile-actions="1"></div>
         </div>
       </div>
 
       <div style="margin-top:16px;">
-        <strong>Amostra de Seguidores (Unfollow Tracker)</strong>
+        <strong>{lbl_uf_sample}</strong>
         <div class="if-pill-list">
           <span class="if-pill" data-if-follower="ana.foto" data-if-following="ana.foto" data-if-pk="100001">@ana.foto (mútuo)</span>
           <span class="if-pill" data-if-follower="rust.br" data-if-following="rust.br" data-if-pk="100002">@rust.br (mútuo)</span>
@@ -660,9 +757,9 @@ article.if-post {{
 <script>
 (function () {{
   const slides = [
-    {{ label: "Slide 1 de 3", color: "%23FCAF45", text: "Carrossel Slide 1 / 3" }},
-    {{ label: "Slide 2 de 3", color: "%23E1306C", text: "Carrossel Slide 2 / 3" }},
-    {{ label: "Slide 3 de 3", color: "%23833AB4", text: "Carrossel Slide 3 / 3" }}
+    {{ label: "Slide 1 {lbl_slide_word} 3", color: "%23FCAF45", text: "{lbl_carousel_word} Slide 1 / 3" }},
+    {{ label: "Slide 2 {lbl_slide_word} 3", color: "%23E1306C", text: "{lbl_carousel_word} Slide 2 / 3" }},
+    {{ label: "Slide 3 {lbl_slide_word} 3", color: "%23833AB4", text: "{lbl_carousel_word} Slide 3 / 3" }}
   ];
   let slideIdx = 0;
 
@@ -696,7 +793,7 @@ article.if-post {{
       svg.setAttribute("fill", liked ? "none" : "#FF3040");
       svg.setAttribute("stroke", liked ? "currentColor" : "#FF3040");
     }}
-    if (span) span.textContent = liked ? "Curtir" : "Curtido";
+    if (span) span.textContent = liked ? "{lbl_like}" : "{lbl_liked}";
   }};
 
   window.stepCarousel = function (delta) {{
@@ -723,7 +820,7 @@ article.if-post {{
     if (msg && !msg.querySelector(".if-anti-delete-pill")) {{
       const pill = document.createElement("span");
       pill.className = "if-anti-delete-pill";
-      pill.textContent = "Apagada (preservada)";
+      pill.textContent = "{lbl_deleted_pill}";
       msg.appendChild(pill);
     }}
     if (window.__instafastBridge) {{

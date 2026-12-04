@@ -58,6 +58,7 @@ pub struct NavRail {
 
 impl NavRail {
     pub fn build(config: &AppConfig, action_tx: async_channel::Sender<UiAction>) -> Self {
+        let is_en = config.language == crate::core::config::Language::En;
         let palette = themes::resolve_palette(config);
         let fg_color = palette.text.clone();
         let accent_color = palette.accent.clone();
@@ -93,8 +94,8 @@ impl NavRail {
                 NavSection::Feed,
                 IconName::HomeOutline,
                 IconName::HomeFilled,
-                "Início",
-                "Início (Feed)",
+                if is_en { "Home" } else { "Início" },
+                if is_en { "Home (Feed)" } else { "Início (Feed)" },
             ),
             (
                 NavSection::Reels,
@@ -107,15 +108,15 @@ impl NavRail {
                 NavSection::Direct,
                 IconName::DirectOutline,
                 IconName::DirectFilled,
-                "Mensagens",
-                "Direct (Mensagens)",
+                if is_en { "Messages" } else { "Mensagens" },
+                if is_en { "Direct (Messages)" } else { "Direct (Mensagens)" },
             ),
             (
                 NavSection::Stories,
                 IconName::StoriesRing,
                 IconName::StoriesRing,
                 "Stories",
-                "Abrir Stories",
+                if is_en { "Open Stories" } else { "Abrir Stories" },
             ),
         ];
 
@@ -138,8 +139,12 @@ impl NavRail {
         let search_img = make_icon_image(IconName::Search, ICON_SIZE, &fg_color);
         let (search_btn, search_rev) = make_action_row(
             &search_img,
-            "Pesquisar",
-            "Pesquisar perfis no Instagram",
+            if is_en { "Search" } else { "Pesquisar" },
+            if is_en {
+                "Search Instagram profiles"
+            } else {
+                "Pesquisar perfis no Instagram"
+            },
             false,
             {
                 let tx = action_tx.clone();
@@ -156,8 +161,12 @@ impl NavRail {
             NavSection::Notifications,
             IconName::HeartOutline,
             IconName::HeartFilled,
-            "Notificações",
-            "Notificações do Instagram",
+            if is_en { "Notifications" } else { "Notificações" },
+            if is_en {
+                "Instagram Notifications"
+            } else {
+                "Notificações do Instagram"
+            },
             &fg_color,
             &action_tx,
         );
@@ -173,29 +182,41 @@ impl NavRail {
                 NavSection::Followers,
                 IconName::AccountsSwitch,
                 IconName::AccountsSwitch,
-                "Seguidores",
-                "Seguidores & Unfollow Tracker",
+                if is_en { "Followers" } else { "Seguidores" },
+                if is_en {
+                    "Followers & Unfollow Tracker"
+                } else {
+                    "Seguidores & Unfollow Tracker"
+                },
             ),
             (
                 NavSection::Downloads,
                 IconName::Download,
                 IconName::Download,
                 "Downloads",
-                "Downloads de Mídia",
+                if is_en {
+                    "Media Downloads"
+                } else {
+                    "Downloads de Mídia"
+                },
             ),
             (
                 NavSection::Profile,
                 IconName::ProfileOutline,
                 IconName::ProfileFilled,
-                "Perfil",
-                "Meu Perfil",
+                if is_en { "Profile" } else { "Perfil" },
+                if is_en { "My Profile" } else { "Meu Perfil" },
             ),
             (
                 NavSection::Accounts,
                 IconName::AccountsSwitch,
                 IconName::AccountsSwitch,
-                "Contas",
-                "Contas Isoladas",
+                if is_en { "Accounts" } else { "Contas" },
+                if is_en {
+                    "Isolated Accounts"
+                } else {
+                    "Contas Isoladas"
+                },
             ),
         ];
 
@@ -231,15 +252,23 @@ impl NavRail {
         let ads_label = Label::new(Some("0 ads"));
         ads_label.add_css_class("if-rail-counter");
         ads_label.set_halign(Align::Center);
-        ads_label.set_tooltip_text(Some("Anúncios bloqueados nesta sessão"));
+        ads_label.set_tooltip_text(Some(if is_en {
+            "Ads blocked in this session"
+        } else {
+            "Anúncios bloqueados nesta sessão"
+        }));
         root.append(&ads_label);
 
         // Quick Ghost Mode toggle
         let ghost_img = make_icon_image(IconName::Ghost, ICON_SIZE, &fg_color);
         let (ghost_btn, ghost_rev) = make_action_row(
             &ghost_img,
-            "Fantasma",
-            "Alternar Modo Fantasma (Stories/Direct/Live)",
+            if is_en { "Ghost" } else { "Fantasma" },
+            if is_en {
+                "Toggle Ghost Mode (Stories/Direct/Live)"
+            } else {
+                "Alternar Modo Fantasma (Stories/Direct/Live)"
+            },
             false,
             {
                 let tx = action_tx.clone();
@@ -255,8 +284,12 @@ impl NavRail {
         let theme_img = make_icon_image(IconName::ThemeContrast, ICON_SIZE, &fg_color);
         let (theme_btn, theme_rev) = make_action_row(
             &theme_img,
-            "Tema",
-            "Alternar tema (Claro / Escuro)",
+            if is_en { "Theme" } else { "Tema" },
+            if is_en {
+                "Toggle theme (Light / Dark)"
+            } else {
+                "Alternar tema (Claro / Escuro)"
+            },
             false,
             {
                 let tx = action_tx.clone();
@@ -272,8 +305,12 @@ impl NavRail {
         let lock_img = make_icon_image(IconName::Lock, ICON_SIZE, &fg_color);
         let (lock_btn, lock_rev) = make_action_row(
             &lock_img,
-            "Bloquear",
-            "Bloquear aplicativo",
+            if is_en { "Lock" } else { "Bloquear" },
+            if is_en {
+                "Lock application"
+            } else {
+                "Bloquear aplicativo"
+            },
             false,
             {
                 let tx = action_tx.clone();
@@ -290,8 +327,12 @@ impl NavRail {
             NavSection::Settings,
             IconName::MenuHamburger,
             IconName::MenuHamburger,
-            "Mais",
-            "Menu & Configurações",
+            if is_en { "More" } else { "Mais" },
+            if is_en {
+                "Menu & Settings"
+            } else {
+                "Menu & Configurações"
+            },
             &fg_color,
             &action_tx,
         );
@@ -305,8 +346,12 @@ impl NavRail {
             NavSection::Vault,
             IconName::MoreAppsPyramid,
             IconName::MoreAppsPyramid,
-            "Cofre",
-            "Cofre (Anti-Delete & View Once)",
+            if is_en { "Vault" } else { "Cofre" },
+            if is_en {
+                "Vault (Anti-Delete & View Once)"
+            } else {
+                "Cofre (Anti-Delete & View Once)"
+            },
             &fg_color,
             &action_tx,
         );
