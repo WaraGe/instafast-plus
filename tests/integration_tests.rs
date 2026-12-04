@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
 use gdk4::prelude::TextureExt;
 
 use instafast_plus::core::accounts::AccountManager;
@@ -19,6 +20,7 @@ use instafast_plus::ipc::{
     ViewOnceResolvedItem,
 };
 use instafast_plus::mods::{self, content_filters, demo_sandbox, js_end, js_start, themes};
+#[cfg(target_os = "linux")]
 use instafast_plus::ui::icons::{IconName, render_svg_icon};
 use instafast_plus::vault::{
     AntiDeleteFilter, ArchiveViewOnceInput, DownloadMediaType, DownloadRequest, DownloadStatus,
@@ -598,6 +600,7 @@ fn mods_themes_filters_scripts_and_demo_sandbox() {
     assert!(end.contains("<svg"));
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn native_instagram_svg_icons_render_for_dark_and_light_themes() {
     let all_icons = [

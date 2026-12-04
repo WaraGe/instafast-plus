@@ -1,20 +1,24 @@
-//! Single-instance Unix lock file + Unix domain socket control channel.
+//! Single-instance advisory lock and local control channel.
 //!
 //! Ensures only one InstaFast Plus process owns the user's runtime directory.
-//! Secondary launches forward `show`, `quit`, `panic`, or `open <url>` over
-//! `instance.sock` and exit cleanly.
+//! Secondary launches forward `show`, `quit`, `panic`, or `open <url>` and exit.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::io::{self, Read, Write};
+#[cfg(not(target_os = "linux"))]
+use std::net::{Ipv4Addr, SocketAddrV4, TcpListener as Listener, TcpStream as Stream};
+#[cfg(target_os = "linux")]
+use std::os::unix::net::{UnixListener as Listener, UnixStream as Stream};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_channel::{Receiver, Sender};
 
+#[cfg(not(target_os = "linux"))]
+use crate::core::crypto::random_bytes;
 use crate::core::paths::{AppPaths, ensure_private_dir};
 
 const WIRE_PREFIX: &str = "instafast:";
@@ -74,8 +78,8 @@ pub enum AcquireOutcome {
 
 /// Keeps the single-instance lock file and control socket alive until dropped.
 pub struct InstanceGuard {
-    _lock_file: File,
-    socket_path: PathBuf,
+    lock_file: File,
+    endpoint_path: PathBuf,
     stop: Arc<AtomicBool>,
     receiver: Receiver<InstanceCommand>,
     listener_thread: Option<JoinHandle<()>>,
@@ -96,11 +100,12 @@ impl InstanceGuard {
 impl Drop for InstanceGuard {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        let _ = UnixStream::connect(&self.socket_path);
+        let _ = connect(&self.endpoint_path);
         if let Some(handle) = self.listener_thread.take() {
             let _ = handle.join();
         }
-        let _ = fs::remove_file(&self.socket_path);
+        let _ = fs::remove_file(&self.endpoint_path);
+        let _ = self.lock_file.unlock();
     }
 }
 
@@ -133,39 +138,39 @@ pub fn acquire(paths: &AppPaths, initial_command: &InstanceCommand) -> AcquireOu
 
     match lock_file.try_lock() {
         Ok(()) => {
-            let socket_path = paths.instance_socket_path();
-            if socket_path.exists() {
-                let _ = fs::remove_file(&socket_path);
-            }
-            let listener = match UnixListener::bind(&socket_path) {
-                Ok(l) => l,
+            let endpoint_path = endpoint_path(paths);
+            let (listener, prefix) = match bind(&endpoint_path) {
+                Ok(bound) => bound,
                 Err(err) => {
                     return AcquireOutcome::Failed(format!(
-                        "could not bind single-instance socket: {err}"
+                        "could not bind instance endpoint: {err}"
                     ));
                 }
             };
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600));
-            }
 
             let (tx, rx) = async_channel::unbounded();
             let stop = Arc::new(AtomicBool::new(false));
             let stop_flag = Arc::clone(&stop);
 
-            let listener_thread = thread::Builder::new()
+            let listener_thread = match thread::Builder::new()
                 .name("instafast-instance".to_owned())
-                .spawn(move || serve_socket(listener, tx, stop_flag))
-                .ok();
+                .spawn(move || serve_socket(listener, tx, stop_flag, &prefix))
+            {
+                Ok(thread) => thread,
+                Err(err) => {
+                    let _ = fs::remove_file(endpoint_path);
+                    return AcquireOutcome::Failed(format!(
+                        "could not start instance listener: {err}"
+                    ));
+                }
+            };
 
             AcquireOutcome::Primary(InstanceGuard {
-                _lock_file: lock_file,
-                socket_path,
+                lock_file,
+                endpoint_path,
                 stop,
                 receiver: rx,
-                listener_thread,
+                listener_thread: Some(listener_thread),
             })
         }
         Err(std::fs::TryLockError::WouldBlock) => {
@@ -190,23 +195,22 @@ pub fn acquire(paths: &AppPaths, initial_command: &InstanceCommand) -> AcquireOu
 /// Sends `command` to an already-running InstaFast Plus instance without
 /// acquiring ownership.
 pub fn send_command(paths: &AppPaths, command: &InstanceCommand) -> Result<(), String> {
-    let socket_path = paths.instance_socket_path();
-    let mut stream = UnixStream::connect(&socket_path)
+    let (mut stream, prefix) = connect(&endpoint_path(paths))
         .map_err(|e| format!("could not connect to running instance: {e}"))?;
-    let _ = stream.set_read_timeout(Some(SOCKET_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(SOCKET_TIMEOUT));
+    stream
+        .set_write_timeout(Some(SOCKET_TIMEOUT))
+        .map_err(|e| e.to_string())?;
 
-    let line = format!("{WIRE_PREFIX}{}\n", command.to_verb());
+    let line = format!("{prefix}{}\n", command.to_verb());
+    if line.len() > MAX_LINE_BYTES {
+        return Err("instance command is too long".to_owned());
+    }
     stream
         .write_all(line.as_bytes())
         .map_err(|e| format!("could not send command: {e}"))?;
     let _ = stream.flush();
 
-    let mut reader = BufReader::new(stream);
-    let mut reply = String::new();
-    reader
-        .read_line(&mut reply)
-        .map_err(|e| format!("could not read reply: {e}"))?;
+    let reply = read_frame(&mut stream).map_err(|e| format!("could not read reply: {e}"))?;
 
     if reply == WIRE_OK {
         Ok(())
@@ -217,7 +221,12 @@ pub fn send_command(paths: &AppPaths, command: &InstanceCommand) -> Result<(), S
     }
 }
 
-fn serve_socket(listener: UnixListener, tx: Sender<InstanceCommand>, stop: Arc<AtomicBool>) {
+fn serve_socket(
+    listener: Listener,
+    tx: Sender<InstanceCommand>,
+    stop: Arc<AtomicBool>,
+    prefix: &str,
+) {
     for incoming in listener.incoming() {
         if stop.load(Ordering::Acquire) {
             break;
@@ -225,22 +234,19 @@ fn serve_socket(listener: UnixListener, tx: Sender<InstanceCommand>, stop: Arc<A
         let Ok(mut stream) = incoming else {
             continue;
         };
-        let _ = stream.set_read_timeout(Some(SOCKET_TIMEOUT));
-        let _ = stream.set_write_timeout(Some(SOCKET_TIMEOUT));
-
-        let mut raw = String::new();
-        let read_ok = {
-            let mut limited = (&stream).take(MAX_LINE_BYTES as u64);
-            let mut reader = BufReader::new(&mut limited);
-            reader.read_line(&mut raw).is_ok()
-        };
-        if !read_ok || stop.load(Ordering::Acquire) {
+        if stream.set_write_timeout(Some(SOCKET_TIMEOUT)).is_err() {
             continue;
+        }
+        let Ok(raw) = read_frame(&mut stream) else {
+            continue;
+        };
+        if stop.load(Ordering::Acquire) {
+            break;
         }
 
         let cmd = raw
             .trim_end_matches(['\r', '\n'])
-            .strip_prefix(WIRE_PREFIX)
+            .strip_prefix(prefix)
             .and_then(InstanceCommand::parse_verb);
 
         match cmd {
@@ -253,5 +259,118 @@ fn serve_socket(listener: UnixListener, tx: Sender<InstanceCommand>, stop: Arc<A
             }
         }
         let _ = stream.flush();
+    }
+}
+
+// Bound both the amount of data and the total time allowed for one connection.
+fn read_frame(stream: &mut Stream) -> io::Result<String> {
+    let deadline = Instant::now() + SOCKET_TIMEOUT;
+    let mut frame = Vec::new();
+    let mut chunk = [0; 512];
+    while frame.len() < MAX_LINE_BYTES {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(left))?;
+        let capacity = chunk.len().min(MAX_LINE_BYTES - frame.len());
+        let size = stream.read(&mut chunk[..capacity])?;
+        if size == 0 {
+            break;
+        }
+        if let Some(end) = chunk[..size].iter().position(|byte| *byte == b'\n') {
+            frame.extend_from_slice(&chunk[..=end]);
+            return String::from_utf8(frame)
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err));
+        }
+        frame.extend_from_slice(&chunk[..size]);
+    }
+    Err(io::Error::new(
+        io::ErrorKind::InvalidData,
+        "incomplete instance message",
+    ))
+}
+
+#[cfg(target_os = "linux")]
+fn endpoint_path(paths: &AppPaths) -> PathBuf {
+    paths.instance_socket_path()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn endpoint_path(paths: &AppPaths) -> PathBuf {
+    paths.runtime.join("instance.endpoint")
+}
+
+#[cfg(target_os = "linux")]
+fn bind(path: &std::path::Path) -> std::io::Result<(Listener, String)> {
+    if path.exists() {
+        fs::remove_file(path)?;
+    }
+    let listener = Listener::bind(path)?;
+    if let Err(err) = crate::core::paths::restrict_file_permissions(path) {
+        let _ = fs::remove_file(path);
+        return Err(err);
+    }
+    Ok((listener, WIRE_PREFIX.to_owned()))
+}
+
+#[cfg(target_os = "linux")]
+fn connect(path: &std::path::Path) -> std::io::Result<(Stream, String)> {
+    Ok((Stream::connect(path)?, WIRE_PREFIX.to_owned()))
+}
+
+// The endpoint is published atomically under the user's private runtime directory.
+#[cfg(not(target_os = "linux"))]
+fn bind(path: &std::path::Path) -> std::io::Result<(Listener, String)> {
+    let listener = Listener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let token = hex::encode(
+        random_bytes::<32>()
+            .map_err(std::io::Error::other)?
+            .as_slice(),
+    );
+    let mut endpoint = tempfile::NamedTempFile::new_in(path.parent().expect("runtime directory"))?;
+    writeln!(endpoint, "{} {token}", listener.local_addr()?.port())?;
+    endpoint.persist(path).map_err(|err| err.error)?;
+    Ok((listener, format!("{WIRE_PREFIX}{token}:")))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn connect(path: &std::path::Path) -> std::io::Result<(Stream, String)> {
+    let mut endpoint = String::new();
+    File::open(path)?.take(128).read_to_string(&mut endpoint)?;
+    let invalid =
+        || std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid instance endpoint");
+    let (port, token) = endpoint.trim_end().split_once(' ').ok_or_else(invalid)?;
+    let port = port.parse::<u16>().map_err(|_| invalid())?;
+    if port == 0 || token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(invalid());
+    }
+    let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+    let stream = Stream::connect_timeout(&address.into(), SOCKET_TIMEOUT)?;
+    Ok((stream, format!("{WIRE_PREFIX}{token}:")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forwards_commands_and_releases_endpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::under(dir.path());
+        let AcquireOutcome::Primary(primary) = acquire(&paths, &InstanceCommand::Show) else {
+            panic!("expected a primary instance");
+        };
+        let open = InstanceCommand::Open("https://www.instagram.com/".into());
+        assert!(matches!(acquire(&paths, &open), AcquireOutcome::Delegated));
+        assert_eq!(primary.try_recv(), Some(open));
+        send_command(&paths, &InstanceCommand::Quit).unwrap();
+        assert_eq!(primary.try_recv(), Some(InstanceCommand::Quit));
+        drop(primary);
+        assert!(send_command(&paths, &InstanceCommand::Show).is_err());
+        assert!(matches!(
+            acquire(&paths, &InstanceCommand::Show),
+            AcquireOutcome::Primary(_)
+        ));
     }
 }

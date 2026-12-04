@@ -4,15 +4,25 @@
 
 # InstaFast Plus
 
-InstaFast Plus is a native Linux desktop client for Instagram written in Rust with GTK4, WebKitGTK 6.0, and SQLCipher. It keeps Instagram's default dark and light palettes while adding privacy controls, media downloads, ad filtering, an unfollow tracker, encrypted local archiving, and multi-account session isolation.
+InstaFast Plus is a Rust desktop client for Instagram with per-account browser sessions and an encrypted SQLCipher vault.
 
 ## Platform support
 
-InstaFast Plus currently supports Linux (x86_64) on Wayland and X11.
+| Platform | WebView | Vault key | Distribution |
+| --- | --- | --- | --- |
+| Linux x86_64 (Wayland and X11) | WebKitGTK 6.0 | Secret Service | tar.gz, AUR |
+| Windows x86_64 | WebView2 | Credential Manager | ZIP containing the executable |
+| macOS 14+ (Apple Silicon and Intel) | WKWebView | Keychain | ZIP containing the app bundle |
 
-Windows and macOS builds are not available yet. The desktop shell depends on Linux-only libraries (`webkit6` / WebKitGTK 6.0, `ksni` for the D-Bus system tray, `zbus-secret-service-keyring-store`, and Unix domain sockets for single-instance handoff).
+Windows and macOS provide isolated account profiles, App Lock, per-conversation protection for recognized Direct threads, and Ghost Mode and ad filtering. With Ghost Direct and manual receipts enabled, **Send read receipt** reloads the selected conversation with a 12-second allowance for Instagram's native receipt for that conversation.
 
-## Features
+**Save media** downloads displayed posts, Reels, and Stories. When a Story exposes a video and its separate audio track in the player, the download can combine them with FFmpeg. The Downloads panel also extracts MP3 audio or combines files you select locally. The Vault panel reports the active account's archive count and handles encrypted preferences backups. The Followers panel builds local history from Instagram JSON exports, and **Go to…** opens a typed Instagram profile or a main section.
+
+Native WebKit content rules, account automation, private media retrieval, and ephemeral media archival are outside the Windows and macOS port. The desktop preferences backup covers application preferences. Account sessions, vault content and per-conversation credentials stay local.
+
+WebView data stays local to its platform and profile. Sign in again when moving from Linux to Windows or macOS.
+
+## Linux features
 
 ### Privacy and Ghost Mode
 
@@ -65,6 +75,13 @@ cd instafast-plus-v0.1.0-linux-x86_64
 ./instafast-plus
 ```
 
+### Windows and macOS packages
+
+Download the ZIP for your operating system and CPU from [GitHub Releases](https://github.com/lucasapolinarioo/instafast-plus/releases) or the artifacts of a desktop workflow run. Extract before opening the executable or app bundle.
+
+- Windows requires the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Windows 11 includes it.
+- The macOS workflow creates an ad-hoc-signed app. Public distribution through Gatekeeper requires Developer ID signing and notarization.
+
 ### Arch Linux (AUR)
 
 AUR packaging files (`PKGBUILD` and `.SRCINFO`) live under [packaging/aur/instafast-plus](packaging/aur/instafast-plus) (build from source) and [packaging/aur/instafast-plus-bin](packaging/aur/instafast-plus-bin) (prebuilt binary):
@@ -79,16 +96,25 @@ makepkg -si
 ```bash
 git clone https://github.com/lucasapolinarioo/instafast-plus.git
 cd instafast-plus
-cargo build --release
-./target/release/instafast-plus
+cargo build --release --locked
 ```
+
+On Windows, build with the Rust MSVC toolchain, Visual Studio C++ Build Tools, Perl, and NASM. Run `target/release/instafast-plus.exe`. On macOS, install the Xcode command-line tools. To build the app bundle locally:
+
+```bash
+MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked
+mkdir -p dist
+bash packaging/macos/package.sh target/release/instafast-plus dist/instafast-plus-macos.zip 0.1.0
+```
+
+On Linux, run `target/release/instafast-plus` after installing the system dependencies above.
 
 ## CLI options
 
 - `--demo` opens an offline interactive sandbox in a temporary directory.
 - `--account <ID>` launches with a specific isolated account profile.
-- `--safe-mode` disables injected CSS, JS, and content filter rules.
-- `--disable-dmabuf` sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` before GTK/WebKit initialization.
+- `--safe-mode` disables Linux WebView mods. Windows and macOS already run without those mods.
+- `--disable-dmabuf` on Linux sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` before GTK/WebKit initialization.
 - `--reset-lock` clears the App Lock and per-chat lock verifiers.
 - `--quit` asks a running instance to exit cleanly.
 

@@ -1,0 +1,1414 @@
+//! Desktop shell for WebView2 and WKWebView. The local toolbar and lock screen
+//! use a separate webview from Instagram.
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use anyhow::{Context, bail};
+use serde::Deserialize;
+use tao::dpi::{LogicalPosition, LogicalSize};
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::platform::run_return::EventLoopExtRunReturn;
+use tao::window::{Window, WindowBuilder};
+use tray_icon::TrayIcon;
+use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+use wry::http::{Response, header};
+use wry::{NewWindowResponse, Rect, WebView, WebViewBuilder};
+
+use crate::core::accounts::{add_account, switch_account};
+use crate::core::app_lock::{AppLockState, UnlockOutcome};
+use crate::core::config::{AppConfig, ConfigStore, Language, LockMethod, ProxyKind};
+use crate::core::crypto::generate_session_nonce;
+use crate::core::instance::InstanceCommand;
+use crate::core::paths::AppPaths;
+use crate::core::url_cleaner::{
+    clean_url, is_embedded_auth_or_challenge_url, is_instagram_internal_url, is_safe_external_url,
+};
+use crate::mods::demo_sandbox::build_demo_html;
+use crate::ui::{LaunchOptions, desktop_features as features};
+use crate::vault::{DownloadMediaType, DownloadStatus, NotificationKind};
+use zeroize::Zeroizing;
+
+const HOME: &str = "https://www.instagram.com/";
+const TOOLBAR_HEIGHT: f64 = 52.0;
+#[cfg(windows)]
+const SHELL_URL: &str = "http://ifplus.localhost/";
+#[cfg(target_os = "macos")]
+const SHELL_URL: &str = "ifplus://localhost/";
+
+enum DesktopEvent {
+    Instance(InstanceCommand),
+    Ready,
+    Action(Action),
+    Activity,
+    ProtectedChat(String),
+    MediaFound {
+        account: String,
+        page: String,
+        data: String,
+    },
+    DownloadChanged,
+    MediaProcessed(Result<(), String>),
+}
+
+#[derive(Default)]
+struct DesktopFeatures {
+    allowed_chat: Option<String>,
+    selected_chat: Option<String>,
+    last_chat_attempt: Option<Instant>,
+    downloads: bool,
+    panel: Option<AuxPanel>,
+    receipt: Option<features::ReceiptGrant>,
+}
+
+#[derive(Clone, Copy, PartialEq, serde::Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AuxPanel {
+    Vault,
+    Followers,
+    Palette,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+enum Action {
+    Home,
+    Explore,
+    Reels,
+    Direct,
+    Back,
+    Reload,
+    Settings,
+    Done,
+    Downloads,
+    DownloadsFolder,
+    ConvertAudio,
+    MuxAudio,
+    SaveChatSecret {
+        current: String,
+        secret: String,
+        confirm: String,
+    },
+    SaveMedia,
+    MarkRead,
+    OpenPanel {
+        panel: AuxPanel,
+    },
+    OpenProfile {
+        username: String,
+    },
+    ImportFollowers,
+    ExportPreferences {
+        passphrase: String,
+        confirm: String,
+    },
+    ImportPreferences {
+        passphrase: String,
+    },
+
+    CancelMedia {
+        id: i64,
+    },
+    SavePrivacy {
+        options: BTreeMap<String, bool>,
+    },
+    Chat {
+        chat: String,
+        operation: ChatOperation,
+        secret: String,
+    },
+    Lock,
+    Unlock {
+        secret: String,
+    },
+    SaveLock {
+        method: LockMethod,
+        current: String,
+        secret: String,
+        confirm: String,
+        minutes: u32,
+    },
+    DisableLock {
+        current: String,
+    },
+    SwitchAccount {
+        id: String,
+    },
+    AddAccount {
+        name: String,
+    },
+    TraySettings {
+        close_to_tray: bool,
+        start_minimized_to_tray: bool,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ChatOperation {
+    Hide,
+    Lock,
+    Unprotect,
+    Open,
+}
+
+pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let version = std::process::Command::new("/usr/bin/sw_vers")
+            .arg("-productVersion")
+            .output()?;
+        let major = std::str::from_utf8(&version.stdout)?
+            .trim()
+            .split('.')
+            .next()
+            .and_then(|part| part.parse::<u32>().ok());
+        anyhow::ensure!(
+            version.status.success() && major.is_some_and(|major| major >= 14),
+            "InstaFast Plus requer macOS 14 ou mais recente."
+        );
+    }
+    let mut event_loop = EventLoopBuilder::<DesktopEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    let window = WindowBuilder::new()
+        .with_title("InstaFast Plus")
+        .with_inner_size(LogicalSize::new(
+            options.config.window_width,
+            options.config.window_height,
+        ))
+        .with_maximized(options.config.window_maximized)
+        .with_visible(false)
+        .build(&event_loop)?;
+    let shell_data = tempfile::tempdir()?;
+    let shell_result = build_shell(&window, shell_data.path(), proxy.clone());
+    #[cfg(windows)]
+    let shell_result = shell_result.context("Falha ao iniciar a interface. Verifique se o Microsoft Edge WebView2 Runtime está instalado.");
+    let shell = shell_result?;
+    let mut browser = None;
+    let mut tray = None;
+    let mut lock = AppLockState::from_config(&options.config);
+    let mut settings = false;
+    let mut pending = options.initial_url.take().filter(|url| instagram_url(url));
+    let store = ConfigStore::from_paths(&options.paths);
+    let mut error = String::new();
+    let mut ready = false;
+    let mut extra = DesktopFeatures::default();
+
+    if let Some(guard) = options.instance_guard.as_ref() {
+        let receiver = guard.receiver().clone();
+        let proxy = proxy.clone();
+        options.tokio_rt.spawn(async move {
+            while let Ok(command) = receiver.recv().await {
+                if proxy.send_event(DesktopEvent::Instance(command)).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    let progress = options.download_progress_rx.clone();
+    let progress_proxy = proxy.clone();
+    options.tokio_rt.spawn(async move {
+        let mut last = Instant::now();
+        while let Ok(event) = progress.recv().await {
+            if matches!(
+                event.status,
+                DownloadStatus::Completed | DownloadStatus::Failed | DownloadStatus::Cancelled
+            ) || last.elapsed() >= Duration::from_millis(300)
+            {
+                if progress_proxy
+                    .send_event(DesktopEvent::DownloadChanged)
+                    .is_err()
+                {
+                    break;
+                }
+                last = Instant::now();
+            }
+        }
+    });
+
+    let result = event_loop.run_return(|event, _, flow| {
+        *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(500));
+        let mut refresh = lock.check_inactivity();
+        if refresh {
+            settings = false;
+        }
+        match event {
+            Event::NewEvents(StartCause::Init) => {
+                if !options.is_demo {
+                    tray = build_tray(proxy.clone())
+                        .map_err(|err| log::warn!("tray: {err}"))
+                        .ok();
+                }
+                let start_hidden =
+                    options.config.start_minimized_to_tray && tray.is_some() && pending.is_none();
+                window.set_visible(!start_hidden);
+            }
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                save_geometry(&window, &mut options.config, &store);
+                if options.config.close_to_tray && tray.is_some() {
+                    window.set_visible(false);
+                    if extra.allowed_chat.take().is_some() {
+                        browser.take();
+                    }
+                    lock.lock_now();
+                    settings = false;
+                    refresh = true;
+                } else {
+                    *flow = ControlFlow::Exit;
+                }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. },
+                ..
+            } => {
+                refresh = true;
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Focused(true),
+                ..
+            } => lock.note_activity(),
+            Event::UserEvent(DesktopEvent::Activity) if window.is_focused() => lock.note_activity(),
+            #[cfg(target_os = "macos")]
+            Event::Reopen {
+                has_visible_windows: false,
+                ..
+            } => {
+                window.set_visible(true);
+                window.set_minimized(false);
+                window.set_focus();
+            }
+            Event::UserEvent(DesktopEvent::Ready) => {
+                ready = true;
+                refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::Instance(InstanceCommand::Quit)) => {
+                save_geometry(&window, &mut options.config, &store);
+                *flow = ControlFlow::Exit;
+            }
+            Event::UserEvent(DesktopEvent::Instance(command)) => {
+                if let InstanceCommand::Open(url) = &command
+                    && instagram_url(&url)
+                    && !options.is_demo
+                {
+                    pending = Some(url.to_owned());
+                    settings = false;
+                } else if command == InstanceCommand::Panic {
+                    if extra.allowed_chat.take().is_some() {
+                        browser.take();
+                    }
+                    lock.lock_now();
+                    window.set_visible(false);
+                    settings = false;
+                    refresh = true;
+                }
+                if !matches!(command, InstanceCommand::Panic) {
+                    window.set_visible(true);
+                    window.set_minimized(false);
+                    window.set_focus();
+                    refresh = true;
+                }
+            }
+            Event::UserEvent(DesktopEvent::Action(action)) => {
+                lock.note_activity();
+                error.clear();
+                let result = match action {
+                    Action::SaveMedia if !lock.is_locked() => {
+                        queue_media_probe(&options, browser.as_ref(), proxy.clone())
+                    }
+                    Action::MarkRead if !lock.is_locked() => {
+                        grant_read_receipt(&options, &mut browser, &mut extra, &mut pending)
+                    }
+                    Action::ImportFollowers
+                        if !lock.is_locked() && extra.panel == Some(AuxPanel::Followers) =>
+                    {
+                        import_followers(&options)
+                    }
+                    Action::ExportPreferences {
+                        passphrase,
+                        confirm,
+                    } if !lock.is_locked() && extra.panel == Some(AuxPanel::Vault) => {
+                        export_preferences(
+                            &options.config,
+                            &Zeroizing::new(passphrase),
+                            &Zeroizing::new(confirm),
+                        )
+                    }
+                    Action::ImportPreferences { passphrase }
+                        if !lock.is_locked() && extra.panel == Some(AuxPanel::Vault) =>
+                    {
+                        import_preferences(&mut options.config, &store, &Zeroizing::new(passphrase))
+                            .map(|changed| {
+                                if changed {
+                                    pending = browser
+                                        .take()
+                                        .and_then(|view| view.url().ok())
+                                        .filter(|url| instagram_url(url));
+                                    settings = false;
+                                    extra.panel = None;
+                                }
+                            })
+                    }
+                    Action::CancelMedia { id } if !lock.is_locked() => cancel_media(&options, id),
+                    Action::ConvertAudio | Action::MuxAudio if !lock.is_locked() => {
+                        process_local_media(
+                            &options,
+                            matches!(action, Action::MuxAudio),
+                            proxy.clone(),
+                        )
+                    }
+                    _ => apply_action(
+                        action,
+                        &mut options.config,
+                        &store,
+                        &mut lock,
+                        &mut settings,
+                        &mut pending,
+                        &mut browser,
+                        &mut extra,
+                    ),
+                };
+                if let Err(err) = result {
+                    if !lock.is_locked() {
+                        settings = true;
+                    }
+                    error = err.to_string();
+                }
+                refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::ProtectedChat(id))
+                if !lock.is_locked()
+                    && extra.allowed_chat.as_deref() != Some(id.as_str())
+                    && (options.config.is_chat_hidden(&id)
+                        || options.config.is_chat_locked(&id)) =>
+            {
+                extra.selected_chat = Some(id);
+                extra.downloads = false;
+                extra.panel = None;
+                settings = true;
+                refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::MediaFound {
+                account,
+                page,
+                data,
+            }) if !lock.is_locked()
+                && account == options.config.active_account_id
+                && browser.as_ref().and_then(|view| view.url().ok()).as_deref()
+                    == Some(page.as_str()) =>
+            {
+                error = queue_displayed_media(&options, &page, &data)
+                    .err()
+                    .map(|err| err.to_string())
+                    .unwrap_or_default();
+                extra.panel = None;
+                extra.downloads = true;
+                settings = true;
+                refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::MediaProcessed(result))
+                if extra.downloads && settings =>
+            {
+                error = result.err().unwrap_or_else(|| "Arquivo salvo.".to_owned());
+                refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::DownloadChanged) if extra.downloads && settings => {
+                refresh = true
+            }
+            _ => (),
+        }
+
+        if lock.is_locked() {
+            extra.allowed_chat = None;
+            extra.selected_chat = None;
+            extra.downloads = false;
+            extra.panel = None;
+            extra.receipt = None;
+        }
+        if lock.is_locked()
+            && let Some(view) = browser.take()
+        {
+            if pending.is_none() && !options.is_demo {
+                pending = view.url().ok().filter(|url| instagram_url(url));
+            }
+            refresh = true;
+        }
+        if !lock.is_locked() && !settings && (refresh || browser.is_some() && pending.is_some()) {
+            let navigation = pending.take();
+            if let Some(view) = browser.as_ref() {
+                if let Some(url) = navigation
+                    && let Err(err) = view.load_url(&url)
+                {
+                    error = err.to_string();
+                }
+            } else {
+                match build_browser(
+                    &window,
+                    &options,
+                    proxy.clone(),
+                    navigation.as_deref(),
+                    extra.allowed_chat.as_deref(),
+                    extra.receipt.take().as_ref(),
+                ) {
+                    Ok(view) => browser = Some(view),
+                    Err(err) => {
+                        error = err.to_string();
+                        settings = true;
+                    }
+                }
+            }
+        }
+        if refresh {
+            let panel = lock.is_locked() || settings || browser.is_none();
+            let (toolbar, content) = view_bounds(&window, panel);
+            if let Some(view) = &browser {
+                report(view.set_visible(!panel));
+                report(view.set_bounds(content));
+            }
+            report(shell.set_bounds(toolbar));
+            if ready {
+                render_shell(&shell, &options, &lock, panel, &extra, &error);
+            }
+        }
+    });
+
+    options.vault.checkpoint()?;
+    anyhow::ensure!(result == 0, "desktop event loop exited with code {result}");
+    Ok(())
+}
+
+fn apply_action(
+    action: Action,
+    config: &mut AppConfig,
+    store: &ConfigStore,
+    lock: &mut AppLockState,
+    settings: &mut bool,
+    pending: &mut Option<String>,
+    browser: &mut Option<WebView>,
+    extra: &mut DesktopFeatures,
+) -> anyhow::Result<()> {
+    if lock.is_locked() {
+        if let Action::Unlock { secret } = action {
+            match lock.try_unlock(&zeroize::Zeroizing::new(secret)) {
+                UnlockOutcome::Unlocked => (),
+                UnlockOutcome::LockedOut { remaining } => {
+                    bail!("Aguarde {} s.", remaining.as_secs() + 1)
+                }
+                UnlockOutcome::WrongSecret { .. } => bail!("Credencial incorreta."),
+            }
+        }
+        return Ok(());
+    }
+
+    match action {
+        Action::Home | Action::Explore | Action::Reels | Action::Direct => {
+            let route = match action {
+                Action::Explore => "explore/",
+                Action::Reels => "reels/",
+                Action::Direct => "direct/inbox/",
+                _ => "",
+            };
+            *pending = Some(format!("{HOME}{route}"));
+            extra.panel = None;
+            *settings = false;
+        }
+        Action::Back => {
+            if let Some(view) = browser {
+                view.evaluate_script("history.back()")?;
+            }
+        }
+        Action::Reload => {
+            if let Some(view) = browser {
+                view.reload()?;
+            }
+        }
+        Action::Settings => {
+            extra.panel = None;
+            extra.downloads = false;
+            extra.selected_chat = browser
+                .as_ref()
+                .and_then(|view| view.url().ok())
+                .as_deref()
+                .and_then(features::thread_id);
+            *settings = true;
+        }
+        Action::Done => {
+            if extra
+                .selected_chat
+                .as_ref()
+                .is_some_and(|id| config.is_chat_locked(id) || config.is_chat_hidden(id))
+                && extra.selected_chat != extra.allowed_chat
+            {
+                *pending = Some(format!("{HOME}direct/inbox/"));
+            }
+            extra.downloads = false;
+            extra.panel = None;
+            extra.selected_chat = None;
+            *settings = false;
+        }
+        Action::Downloads => {
+            extra.panel = None;
+            extra.downloads = true;
+            *settings = true;
+        }
+        Action::DownloadsFolder => {
+            std::fs::create_dir_all(&config.download_dir)?;
+            open::that_detached(&config.download_dir)?;
+        }
+        Action::SaveMedia
+        | Action::ConvertAudio
+        | Action::MuxAudio
+        | Action::CancelMedia { .. } => (),
+        Action::SaveChatSecret {
+            current,
+            secret,
+            confirm,
+        } => {
+            let mut next = config.clone();
+            let mut next_lock = lock.clone();
+            if lock.is_enabled() || lock.chat_lock_verifier().is_some() {
+                check_chat_attempt(extra)?;
+                anyhow::ensure!(
+                    next_lock.try_unlock_chat("", &Zeroizing::new(current))?,
+                    "Credencial incorreta."
+                );
+                next_lock.relock_chat(None);
+            }
+            next_lock.setup_chat_lock(
+                &mut next,
+                LockMethod::Password,
+                &Zeroizing::new(secret),
+                &Zeroizing::new(confirm),
+            )?;
+            store.save(&next)?;
+            *config = next;
+            *lock = next_lock;
+            if extra.allowed_chat.take().is_some() {
+                browser.take();
+            }
+        }
+        Action::OpenPanel { panel } => {
+            extra.downloads = false;
+            extra.panel = Some(panel);
+            *settings = true;
+        }
+        Action::OpenProfile { username } => {
+            *pending = Some(features::profile_url(&username).context("Nome de usuário inválido.")?);
+            extra.panel = None;
+            *settings = false;
+        }
+        Action::MarkRead
+        | Action::ImportFollowers
+        | Action::ExportPreferences { .. }
+        | Action::ImportPreferences { .. } => (),
+        Action::SavePrivacy { options } => {
+            let mut next = config.clone();
+            features::apply_privacy(&mut next, &options);
+            store.save(&next)?;
+            *config = next;
+            *pending = browser
+                .take()
+                .and_then(|view| view.url().ok())
+                .filter(|url| instagram_url(url));
+            *settings = false;
+        }
+        Action::Chat {
+            chat,
+            operation,
+            secret,
+        } => {
+            let id = features::thread_id(&chat)
+                .or_else(|| features::valid_chat(&chat).then_some(chat))
+                .context("Informe o link ou ID de uma conversa do Direct.")?;
+            let was_protected = config.is_chat_locked(&id) || config.is_chat_hidden(&id);
+            anyhow::ensure!(
+                lock.is_enabled() || lock.chat_lock_verifier().is_some(),
+                "Configure um PIN ou senha no App Lock para proteger conversas."
+            );
+            if was_protected || matches!(operation, ChatOperation::Open | ChatOperation::Unprotect)
+            {
+                check_chat_attempt(extra)?;
+                anyhow::ensure!(
+                    lock.try_unlock_chat(&id, &Zeroizing::new(secret))?,
+                    "Credencial incorreta."
+                );
+                lock.relock_chat(Some(&id));
+            }
+            if matches!(operation, ChatOperation::Open) {
+                extra.allowed_chat = Some(id.clone());
+                *pending = Some(format!("{HOME}direct/t/{id}/"));
+            } else {
+                let mut next = config.clone();
+                next.hidden_chats.retain(|chat| chat != &id);
+                next.locked_chats.retain(|chat| chat != &id);
+                match operation {
+                    ChatOperation::Hide => next.hidden_chats.push(id.clone()),
+                    ChatOperation::Lock => next.locked_chats.push(id.clone()),
+                    ChatOperation::Open | ChatOperation::Unprotect => (),
+                }
+                store.save(&next)?;
+                *config = next;
+                extra.allowed_chat = None;
+                *pending = Some(format!("{HOME}direct/inbox/"));
+            }
+            browser.take();
+            extra.selected_chat = None;
+            *settings = false;
+        }
+        Action::Lock => {
+            if extra.allowed_chat.take().is_some() {
+                browser.take();
+            }
+            if !lock.lock_now() {
+                *settings = true;
+            }
+        }
+        Action::Unlock { .. } => (),
+        Action::SaveLock {
+            method,
+            current,
+            secret,
+            confirm,
+            minutes,
+        } => {
+            let current = zeroize::Zeroizing::new(current);
+            let secret = zeroize::Zeroizing::new(secret);
+            let confirm = zeroize::Zeroizing::new(confirm);
+            let mut next_lock = lock.clone();
+            let mut next = config.clone();
+            if next_lock.is_enabled() {
+                next_lock.change_lock(&mut next, &current, method, &secret, &confirm, minutes)?;
+            } else {
+                next_lock.setup_lock(&mut next, method, &secret, &confirm, minutes)?;
+            }
+            store.save(&next)?;
+            *config = next;
+            *lock = next_lock;
+        }
+        Action::DisableLock { current } => {
+            anyhow::ensure!(
+                lock.chat_lock_verifier().is_some()
+                    || (config.locked_chats.is_empty() && config.hidden_chats.is_empty()),
+                "Defina uma credencial por conversa ou remova a proteção das conversas antes de desativar o App Lock."
+            );
+            let mut next_lock = lock.clone();
+            let mut next = config.clone();
+            next_lock.disable_lock(&mut next, &zeroize::Zeroizing::new(current))?;
+            store.save(&next)?;
+            *config = next;
+            *lock = next_lock;
+        }
+        Action::SwitchAccount { id } if id != config.active_account_id => {
+            let mut next = config.clone();
+            switch_account(&mut next, &id)?;
+            store.save(&next)?;
+            *config = next;
+            extra.allowed_chat = None;
+            browser.take();
+            *settings = false;
+        }
+        Action::SwitchAccount { .. } => *settings = false,
+        Action::AddAccount { name } => {
+            let mut next = config.clone();
+            let account = add_account(&mut next, name, Default::default())?;
+            switch_account(&mut next, &account.id)?;
+            store.save(&next)?;
+            *config = next;
+            extra.allowed_chat = None;
+            browser.take();
+            *settings = false;
+        }
+        Action::TraySettings {
+            close_to_tray,
+            start_minimized_to_tray,
+        } => {
+            let mut next = config.clone();
+            next.close_to_tray = close_to_tray;
+            next.start_minimized_to_tray = start_minimized_to_tray;
+            store.save(&next)?;
+            *config = next;
+        }
+    }
+    Ok(())
+}
+
+fn build_shell(
+    window: &Window,
+    directory: &std::path::Path,
+    proxy: EventLoopProxy<DesktopEvent>,
+) -> wry::Result<WebView> {
+    let mut context = wry::WebContext::new(Some(directory.to_path_buf()));
+    let ready = proxy.clone();
+    WebViewBuilder::new_with_web_context(&mut context)
+        .with_url(SHELL_URL)
+        .with_incognito(true)
+        .with_devtools(false)
+        .with_navigation_handler(|url| url == SHELL_URL)
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_custom_protocol("ifplus".into(), |_, _| {
+            html_response(include_str!("desktop.html"), "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'")
+        })
+        .with_on_page_load_handler(move |event, url| {
+            if matches!(event, wry::PageLoadEvent::Finished) && url == SHELL_URL {
+                let _ = ready.send_event(DesktopEvent::Ready);
+            }
+        })
+        .with_ipc_handler(move |request| {
+            if request.uri().to_string() == SHELL_URL
+                && request.body().len() <= 4096
+                && let Ok(action) = serde_json::from_str(request.body())
+            {
+                let _ = proxy.send_event(DesktopEvent::Action(action));
+            }
+        })
+        .with_bounds(view_bounds(window, true).0)
+        .build_as_child(window)
+}
+
+fn build_browser(
+    window: &Window,
+    options: &LaunchOptions,
+    proxy: EventLoopProxy<DesktopEvent>,
+    initial: Option<&str>,
+    allowed_chat: Option<&str>,
+    receipt: Option<&features::ReceiptGrant>,
+) -> anyhow::Result<WebView> {
+    let (_, bounds) = view_bounds(window, false);
+    let config = &options.config;
+    if options.is_demo {
+        let html = build_demo_html(config);
+        #[cfg(windows)]
+        let demo_url = "http://instafast.localhost/";
+        #[cfg(target_os = "macos")]
+        let demo_url = "instafast://localhost/";
+        let directory = options.paths.state.join("demo-webview");
+        let mut context = wry::WebContext::new(Some(directory));
+        return Ok(WebViewBuilder::new_with_web_context(&mut context)
+            .with_url(demo_url)
+            .with_initialization_script(features::privacy_script(config, options.safe_mode, true, "", None, None))
+            .with_incognito(true)
+            .with_navigation_handler(move |url| url == demo_url)
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_custom_protocol("instafast".into(), move |_, _| {
+                html_response(html.as_str(), "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'")
+            })
+            .with_bounds(bounds)
+            .build_as_child(window)?);
+    }
+
+    let account = config.active_account().context("Nenhum perfil de conta.")?;
+    anyhow::ensure!(
+        account.proxy.kind == ProxyKind::System,
+        "Este perfil exige um proxy personalizado. Abra-o no Linux."
+    );
+    let mut context = wry::WebContext::new(Some(native_profile_dir(&options.paths, &account.id)));
+    let nonce = generate_session_nonce();
+    let script = format!(
+        r#"(() => {{
+          const send = window.ipc.postMessage.bind(window.ipc);
+          let last = 0;
+          addEventListener('keydown', event => {{
+            if (event.isTrusted && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {{
+              event.preventDefault();
+              send('{nonce}:palette');
+            }}
+          }}, true);
+          for (const name of ['pointerdown', 'keydown', 'wheel', 'pointermove']) {{
+            addEventListener(name, event => {{
+              if (event.isTrusted && Date.now() - last >= 1000) {{
+                last = Date.now();
+                send('{nonce}');
+              }}
+            }}, {{capture: true, passive: true}});
+          }}
+        }})();"#
+    );
+    let clean_links = config.clean_outbound_urls;
+    let open_links = config.open_links_external;
+    let renew = proxy.clone();
+    let policy_events = proxy.clone();
+    let allowed = allowed_chat.map(str::to_owned);
+    let protected = config
+        .hidden_chats
+        .iter()
+        .chain(&config.locked_chats)
+        .cloned()
+        .collect::<std::collections::HashSet<_>>();
+    let privacy = features::privacy_script(
+        config,
+        options.safe_mode,
+        false,
+        &nonce,
+        allowed_chat,
+        receipt,
+    );
+    let chat_prefix = format!("{nonce}:chat:");
+    let palette_request = format!("{nonce}:palette");
+    let download_dir = config.download_dir.clone();
+    let notifications = config.notifications_enabled;
+    let notifier = options.vault.notifier().clone();
+    let mut builder = WebViewBuilder::new_with_web_context(&mut context)
+        .with_url(initial.unwrap_or(HOME))
+        .with_initialization_script(script)
+        .with_initialization_script(privacy)
+        .with_ipc_handler(move |message| {
+            if !instagram_url(&message.uri().to_string()) {
+                return;
+            }
+            if message.body() == &nonce {
+                let _ = renew.send_event(DesktopEvent::Activity);
+            } else if message.body() == &palette_request {
+                let _ = renew.send_event(DesktopEvent::Action(Action::OpenPanel {
+                    panel: AuxPanel::Palette,
+                }));
+            } else if let Some(id) = message.body().strip_prefix(&chat_prefix)
+                && features::valid_chat(id)
+            {
+                let _ = renew.send_event(DesktopEvent::ProtectedChat(id.to_owned()));
+            }
+        })
+        .with_navigation_handler(move |url| {
+            if let Some(id) = features::thread_id(&url)
+                && protected.contains(&id)
+                && allowed.as_deref() != Some(id.as_str())
+            {
+                let _ = policy_events.send_event(DesktopEvent::ProtectedChat(id));
+                return false;
+            }
+            if instagram_url(&url)
+                || (url.starts_with("https://") && is_embedded_auth_or_challenge_url(&url))
+                || url == "about:blank"
+            {
+                return true;
+            }
+            if open_links {
+                open_external(&url, clean_links);
+            }
+            false
+        })
+        .with_new_window_req_handler(move |url, _| {
+            if instagram_url(&url) {
+                let _ = proxy.send_event(DesktopEvent::Instance(InstanceCommand::Open(url)));
+            }
+            NewWindowResponse::Deny
+        })
+        .with_download_started_handler(move |url, path| {
+            if !instagram_url(&url) && !url.strip_prefix("blob:").is_some_and(instagram_url) {
+                return false;
+            }
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("download");
+            let mut dialog = rfd::FileDialog::new().set_file_name(name);
+            if std::fs::create_dir_all(&download_dir).is_ok() {
+                dialog = dialog.set_directory(&download_dir);
+            }
+            let Some(destination) = dialog.save_file() else {
+                return false;
+            };
+            if !destination.is_absolute() || destination.exists() {
+                return false;
+            }
+            *path = destination;
+            true
+        })
+        .with_download_completed_handler(move |_, _, succeeded| {
+            if succeeded && notifications {
+                notifier.notify_simple(
+                    NotificationKind::DownloadComplete,
+                    "InstaFast Plus",
+                    "Download concluído",
+                );
+            }
+        })
+        .with_bounds(bounds);
+    if let Some(ua) = &account.user_agent_override {
+        builder = builder.with_user_agent(ua);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use wry::WebViewBuilderExtDarwin;
+        let digest = ring::digest::digest(
+            &ring::digest::SHA256,
+            native_profile_dir(&options.paths, &account.id)
+                .as_os_str()
+                .as_encoded_bytes(),
+        );
+        let mut id = [0; 16];
+        id.copy_from_slice(&digest.as_ref()[..16]);
+        builder = builder.with_data_store_identifier(id);
+    }
+
+    builder
+        .build_as_child(window)
+        .context("Não foi possível abrir o Instagram na WebView nativa.")
+}
+
+fn grant_read_receipt(
+    options: &LaunchOptions,
+    browser: &mut Option<WebView>,
+    extra: &mut DesktopFeatures,
+    pending: &mut Option<String>,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !options.safe_mode
+            && !options.is_demo
+            && options.config.ghost_direct
+            && options.config.manual_mark_read,
+        "Ative a confirmação manual de leitura no Modo Fantasma do Direct."
+    );
+    let page = browser
+        .as_ref()
+        .context("Abra uma conversa no Direct.")?
+        .url()?;
+    let thread = features::thread_id(&page).context("Abra uma conversa no Direct.")?;
+    anyhow::ensure!(
+        !(options.config.is_chat_locked(&thread) || options.config.is_chat_hidden(&thread))
+            || extra.allowed_chat.as_deref() == Some(thread.as_str()),
+        "Desbloqueie a conversa primeiro."
+    );
+    extra.receipt = Some(features::ReceiptGrant {
+        thread: thread.clone(),
+        expires_ms: u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())?
+            .saturating_add(12_000),
+    });
+    *pending = Some(format!("{HOME}direct/t/{thread}/"));
+    browser.take();
+    Ok(())
+}
+
+fn import_followers(options: &LaunchOptions) -> anyhow::Result<()> {
+    let Some(followers_files) = rfd::FileDialog::new()
+        .set_title("Selecionar todos os arquivos de seguidores")
+        .add_filter("JSON", &["json"])
+        .pick_files()
+    else {
+        return Ok(());
+    };
+    let Some(following_file) = rfd::FileDialog::new()
+        .set_title("Selecionar arquivo de contas seguidas")
+        .add_filter("JSON", &["json"])
+        .pick_file()
+    else {
+        return Ok(());
+    };
+    anyhow::ensure!(
+        !followers_files.is_empty() && followers_files.len() <= 20,
+        "Selecione de 1 a 20 arquivos."
+    );
+    let mut followers = Vec::new();
+    for file in followers_files {
+        followers.extend(features::read_followers_file(&file, false)?);
+        anyhow::ensure!(followers.len() <= 200_000, "A lista excede 200 mil contas.");
+    }
+    let following = features::read_followers_file(&following_file, true)?;
+    anyhow::ensure!(following.len() <= 200_000, "A lista excede 200 mil contas.");
+    options.vault.sync_follower_usernames(
+        &options.config.active_account_id,
+        &followers,
+        &following,
+    )?;
+    Ok(())
+}
+
+fn export_preferences(config: &AppConfig, secret: &str, confirm: &str) -> anyhow::Result<()> {
+    use crate::core::backup::{self, BackupExportOptions};
+
+    anyhow::ensure!(
+        secret.chars().count() >= 8 && secret == confirm,
+        "Use uma senha de backup com pelo menos 8 caracteres e confirme-a."
+    );
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("InstaFast Backup", &["ifbackup"])
+        .set_file_name("instafast-preferencias.ifbackup")
+        .save_file()
+    else {
+        return Ok(());
+    };
+    anyhow::ensure!(!path.exists(), "Escolha um novo arquivo de backup.");
+    let temp = tempfile::tempdir_in(path.parent().context("Diretório de backup inválido.")?)?;
+    let mut export_options = BackupExportOptions::new(secret, false, None);
+    let mut filtered = AppConfig::default();
+    apply_imported_preferences(&mut filtered, config);
+    let generated = temp.path().join("preferences.ifbackup");
+    let result = backup::export_backup(&generated, &filtered, "{}", &export_options);
+    zeroize::Zeroize::zeroize(&mut export_options.passphrase);
+    result?;
+    tempfile::TempPath::try_from_path(generated)?.persist_noclobber(path)?;
+    Ok(())
+}
+
+fn import_preferences(
+    config: &mut AppConfig,
+    store: &ConfigStore,
+    secret: &str,
+) -> anyhow::Result<bool> {
+    let Some(path) = rfd::FileDialog::new()
+        .add_filter("InstaFast Backup", &["ifbackup"])
+        .pick_file()
+    else {
+        return Ok(false);
+    };
+    let imports = crate::core::backup::import_backup(&path, secret, None)?;
+    let mut next = config.clone();
+    apply_imported_preferences(&mut next, &imports.config);
+    store.save(&next)?;
+    *config = next;
+    Ok(true)
+}
+
+fn apply_imported_preferences(config: &mut AppConfig, source: &AppConfig) {
+    let flags = features::privacy_options(source)
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
+    features::apply_privacy(config, &flags);
+    config.language = source.language;
+    config.notifications_enabled = source.notifications_enabled;
+    config.clean_outbound_urls = source.clean_outbound_urls;
+    config.open_links_external = source.open_links_external;
+    config.close_to_tray = source.close_to_tray;
+    config.start_minimized_to_tray = source.start_minimized_to_tray;
+}
+
+fn check_chat_attempt(extra: &mut DesktopFeatures) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !extra
+            .last_chat_attempt
+            .is_some_and(|instant| instant.elapsed() < Duration::from_secs(2)),
+        "Aguarde antes de tentar novamente."
+    );
+    extra.last_chat_attempt = Some(Instant::now());
+    Ok(())
+}
+
+fn cancel_media(options: &LaunchOptions, id: i64) -> anyhow::Result<()> {
+    let job = options
+        .vault
+        .downloads()
+        .get_download(id)?
+        .context("Download não encontrado.")?;
+    anyhow::ensure!(
+        job.account_id == options.config.active_account_id,
+        "Download não encontrado."
+    );
+    options.vault.cancel_download(id);
+    Ok(())
+}
+
+fn queue_media_probe(
+    options: &LaunchOptions,
+    browser: Option<&WebView>,
+    proxy: EventLoopProxy<DesktopEvent>,
+) -> anyhow::Result<()> {
+    let view = browser.context("Abra um post, Reel ou Story para salvar a mídia exibida.")?;
+    let page = view.url()?;
+    anyhow::ensure!(
+        !options.is_demo && features::is_post_route(&page),
+        "Abra um post, Reel ou Story para salvar a mídia exibida."
+    );
+    let account = options.config.active_account_id.clone();
+    view.evaluate_script_with_callback(features::MEDIA_SCRIPT, move |data| {
+        if data.len() <= 85_000 {
+            let _ = proxy.send_event(DesktopEvent::MediaFound {
+                account: account.clone(),
+                page: page.clone(),
+                data,
+            });
+        }
+    })?;
+    Ok(())
+}
+
+fn queue_displayed_media(options: &LaunchOptions, page: &str, data: &str) -> anyhow::Result<()> {
+    let mut items: Vec<features::DisplayedMedia> = serde_json::from_str(data)?;
+    items.truncate(10);
+    items.retain(|item| crate::vault::downloads::is_displayed_media_url(&item.url));
+    anyhow::ensure!(
+        !items.is_empty(),
+        "Nenhuma mídia disponível neste conteúdo."
+    );
+    let confirm = rfd::MessageDialog::new()
+        .set_title("InstaFast Plus")
+        .set_description(format!("Salvar {} item(ns) da mídia exibida?", items.len()))
+        .set_buttons(rfd::MessageButtons::OkCancel)
+        .show();
+    if confirm == rfd::MessageDialogResult::Ok {
+        for item in items {
+            let story = features::is_story_route(page);
+            let audio = item.audio_url.as_deref().filter(|url| {
+                story
+                    && item.video
+                    && options.config.download_stories_with_music
+                    && crate::vault::downloads::is_displayed_media_url(url)
+            });
+            let kind = if audio.is_some() {
+                DownloadMediaType::StoryMusic
+            } else if story {
+                DownloadMediaType::Story
+            } else if item.video {
+                DownloadMediaType::FeedVideo
+            } else {
+                DownloadMediaType::FeedPhoto
+            };
+            options.vault.downloads().enqueue_displayed_media(
+                &options.config.active_account_id,
+                kind,
+                &item.url,
+                audio,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn process_local_media(
+    options: &LaunchOptions,
+    mux: bool,
+    proxy: EventLoopProxy<DesktopEvent>,
+) -> anyhow::Result<()> {
+    use crate::vault::ffmpeg::{self, AudioFormat};
+
+    let ffmpeg_bin = ffmpeg::resolve_ffmpeg(Some(&options.paths.state))
+        .context("Instale o FFmpeg ou defina INSTAFAST_FFMPEG para processar mídia.")?;
+    let Some(input) = rfd::FileDialog::new()
+        .set_title(if mux {
+            "Escolher vídeo"
+        } else {
+            "Escolher mídia"
+        })
+        .add_filter(
+            "Mídia",
+            &["mp4", "mov", "webm", "mkv", "mp3", "m4a", "wav", "ogg"],
+        )
+        .pick_file()
+    else {
+        return Ok(());
+    };
+    let audio = if mux {
+        let Some(audio) = rfd::FileDialog::new()
+            .set_title("Escolher áudio")
+            .add_filter("Áudio", &["mp3", "m4a", "wav", "ogg", "aac", "opus"])
+            .pick_file()
+        else {
+            return Ok(());
+        };
+        Some(audio)
+    } else {
+        None
+    };
+    let extension = if mux { "mp4" } else { "mp3" };
+    let Some(output) = rfd::FileDialog::new()
+        .set_title("Salvar mídia")
+        .add_filter("Arquivo de mídia", &[extension])
+        .set_file_name(format!("instafast.{extension}"))
+        .save_file()
+    else {
+        return Ok(());
+    };
+    anyhow::ensure!(
+        output.is_absolute() && !output.exists(),
+        "Escolha um novo arquivo de saída."
+    );
+    options.tokio_rt.spawn(async move {
+        let result = async {
+            let parent = output.parent().context("Diretório de saída inválido.")?;
+            let temp = tempfile::tempdir_in(parent)?;
+            let generated = temp.path().join(format!("media.{extension}"));
+            if let Some(audio) = audio {
+                ffmpeg::mux_story_video_audio(&ffmpeg_bin, &input, &audio, &generated).await?;
+            } else {
+                ffmpeg::convert_audio(&ffmpeg_bin, &input, &generated, AudioFormat::Mp3).await?;
+            }
+            tempfile::TempPath::try_from_path(generated)?.persist_noclobber(output)?;
+            Ok::<(), anyhow::Error>(())
+        }
+        .await;
+        let _ = proxy.send_event(DesktopEvent::MediaProcessed(
+            result.map_err(|err| err.to_string()),
+        ));
+    });
+    Ok(())
+}
+
+fn native_profile_dir(paths: &AppPaths, account_id: &str) -> std::path::PathBuf {
+    paths.account_state_root(account_id).join("desktop-webview")
+}
+
+fn html_response(html: &str, csp: &'static str) -> Response<Cow<'static, [u8]>> {
+    Response::builder()
+        .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(header::CONTENT_SECURITY_POLICY, csp)
+        .body(Cow::Owned(html.as_bytes().to_vec()))
+        .expect("static response headers")
+}
+
+fn instagram_url(raw: &str) -> bool {
+    url::Url::parse(raw).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && is_instagram_internal_url(raw)
+    })
+}
+
+fn open_external(url: &str, clean_links: bool) {
+    let url = if clean_links {
+        clean_url(url)
+    } else {
+        url.to_owned()
+    };
+    if is_safe_external_url(&url)
+        && let Err(err) = open::that_detached(url)
+    {
+        log::warn!("external link: {err}");
+    }
+}
+
+fn build_tray(proxy: EventLoopProxy<DesktopEvent>) -> anyhow::Result<TrayIcon> {
+    let menu = Menu::new();
+    let show = MenuItem::new("InstaFast Plus", true, None);
+    let lock = MenuItem::new("Ocultar / Hide", true, None);
+    let quit = MenuItem::new("Sair / Quit", true, None);
+    menu.append_items(&[&show, &lock, &quit])?;
+    let show = show.id().clone();
+    let lock = lock.id().clone();
+    let quit = quit.id().clone();
+    TrayIcon::builder()
+        .with_menu(Box::new(menu))
+        .with_tooltip("InstaFast Plus")
+        .with_icon({
+            let image = image::load_from_memory(include_bytes!("../../assets/icon-512.png"))?
+                .thumbnail(32, 32)
+                .into_rgba8();
+            let (width, height) = image.dimensions();
+            tray_icon::Icon::from_rgba(image.into_raw(), width, height)?
+        })
+        .build()
+        .map(|tray| {
+            MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
+                let command = if event.id == show {
+                    InstanceCommand::Show
+                } else if event.id == lock {
+                    InstanceCommand::Panic
+                } else if event.id == quit {
+                    InstanceCommand::Quit
+                } else {
+                    return;
+                };
+                let _ = proxy.send_event(DesktopEvent::Instance(command));
+            })));
+            tray
+        })
+        .map_err(Into::into)
+}
+
+fn view_bounds(window: &Window, panel: bool) -> (Rect, Rect) {
+    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    let height = if panel {
+        size.height
+    } else {
+        TOOLBAR_HEIGHT.min(size.height)
+    };
+    (
+        Rect {
+            position: LogicalPosition::new(0.0, 0.0).into(),
+            size: LogicalSize::new(size.width, height).into(),
+        },
+        Rect {
+            position: LogicalPosition::new(0.0, TOOLBAR_HEIGHT).into(),
+            size: LogicalSize::new(size.width, (size.height - TOOLBAR_HEIGHT).max(1.0)).into(),
+        },
+    )
+}
+
+fn render_shell(
+    shell: &WebView,
+    options: &LaunchOptions,
+    lock: &AppLockState,
+    panel: bool,
+    extra: &DesktopFeatures,
+    error: &str,
+) {
+    let config = &options.config;
+    let downloads = if extra.downloads && panel && !lock.is_locked() {
+        options.vault.list_downloads(Some(&config.active_account_id), 25).unwrap_or_default()
+            .into_iter().map(|record| serde_json::json!({
+                "status": record.status.as_str(),
+                "id": record.id, "done": record.bytes_done, "total": record.bytes_total,
+                "message": record.error_message.as_deref().map(|msg| {
+                    if msg.contains("FFmpeg") { "FFmpeg" } else { "" }
+                }),
+                "file": std::path::Path::new(&record.local_path).file_name().and_then(|name| name.to_str()),
+                "kind": record.media_type.as_str()
+            })).collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let (vault, followers) = if panel && !lock.is_locked() {
+        match extra.panel {
+            Some(AuxPanel::Vault) => (
+                serde_json::json!({
+                    "cipher": options.vault.cipher_version().ok(),
+                    "records": options.vault.count_deleted_messages(Some(&config.active_account_id)).ok()
+                }),
+                serde_json::Value::Null,
+            ),
+            Some(AuxPanel::Followers) => {
+                let account = &config.active_account_id;
+                (
+                    serde_json::Value::Null,
+                    serde_json::json!({
+                        "overview": options.vault.followers_overview(account).ok(),
+                        "events": options.vault.list_unfollow_events(account, None, 50).unwrap_or_default()
+                            .into_iter().map(|row| row.username).collect::<Vec<_>>()
+                    }),
+                )
+            }
+            _ => (serde_json::Value::Null, serde_json::Value::Null),
+        }
+    } else {
+        (serde_json::Value::Null, serde_json::Value::Null)
+    };
+    let accounts: Vec<_> = config
+        .accounts
+        .iter()
+        .map(|account| serde_json::json!({ "id": account.id, "name": account.display_name }))
+        .collect();
+    let state = serde_json::json!({
+        "panel": panel, "locked": lock.is_locked(), "lockEnabled": lock.is_enabled(),
+        "method": lock.method(), "minutes": lock.auto_lock_minutes(), "demo": options.is_demo,
+        "privacy": features::privacy_options(config), "safeMode": options.safe_mode,
+        "selectedChat": extra.selected_chat, "downloadsOpen": extra.downloads, "downloads": downloads,
+        "accounts": accounts, "active": config.active_account_id, "error": error,
+        "auxPanel": extra.panel, "vault": vault, "followers": followers,
+        "manualRead": config.ghost_direct && config.manual_mark_read && !options.safe_mode && !options.is_demo,
+        "closeToTray": config.close_to_tray, "startInTray": config.start_minimized_to_tray,
+        "lang": if config.language == Language::En { "en" } else { "pt-BR" }
+    });
+    report(shell.evaluate_script(&format!("render({state})")));
+}
+
+fn save_geometry(window: &Window, config: &mut AppConfig, store: &ConfigStore) {
+    config.window_maximized = window.is_maximized();
+    if !config.window_maximized && !window.is_minimized() {
+        let size = window.inner_size().to_logical::<i32>(window.scale_factor());
+        config.window_width = size.width;
+        config.window_height = size.height;
+    }
+    if let Err(err) = store.save(config) {
+        log::warn!("window state: {err}");
+    }
+}
+
+fn report(result: wry::Result<()>) {
+    if let Err(err) = result {
+        log::warn!("webview: {err}");
+    }
+}

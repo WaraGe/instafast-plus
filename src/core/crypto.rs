@@ -374,26 +374,30 @@ pub fn load_or_create_vault_key(paths: &AppPaths) -> Result<Zeroizing<[u8; 32]>,
         return load_or_create_file_key(&fallback_path, db_exists);
     }
 
+    #[cfg(target_os = "linux")]
     if fallback_path.is_file() {
         return load_or_create_file_key(&fallback_path, db_exists);
     }
 
-    #[cfg(target_os = "linux")]
-    {
-        match load_or_create_linux_keyring_key(&paths.state, db_exists) {
-            Ok(key) => return Ok(key),
-            Err(KeyringAttemptError::KeyMissingForExistingDb(msg)) => {
-                return Err(CryptoError::VaultKey(msg));
-            }
-            Err(KeyringAttemptError::Unavailable(reason)) => {
+    match load_or_create_keyring_key(&paths.state, db_exists) {
+        Ok(key) => Ok(key),
+        Err(KeyringAttemptError::KeyMissingForExistingDb(msg)) => Err(CryptoError::VaultKey(msg)),
+        Err(KeyringAttemptError::Unavailable(reason)) => {
+            #[cfg(target_os = "linux")]
+            {
                 log::warn!(
                     "OS keyring unavailable ({reason}); falling back to 0600 local vault key file"
                 );
+                load_or_create_file_key(&fallback_path, db_exists)
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                Err(CryptoError::VaultKey(format!(
+                    "OS keyring unavailable: {reason}"
+                )))
             }
         }
     }
-
-    load_or_create_file_key(&fallback_path, db_exists)
 }
 
 /// Removes the stored vault key (for account/data wipe flows).
@@ -402,43 +406,41 @@ pub fn forget_vault_key(paths: &AppPaths) -> Result<(), CryptoError> {
     if fallback.is_file() {
         let _ = fs::remove_file(&fallback);
     }
-    #[cfg(target_os = "linux")]
     if !paths.isolated
-        && let Ok(identity) = vault_key_identity(&paths.state)
-        && let Ok(store) = zbus_secret_service_keyring_store::Store::new()
-        && let Ok(entry) = keyring_core::api::CredentialStoreApi::build(
-            store.as_ref(),
-            KEYRING_SERVICE,
-            &identity,
-            None,
-        )
+        && let Ok(entry) = vault_keyring_entry(&paths.state)
     {
         let _ = entry.delete_credential();
     }
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 enum KeyringAttemptError {
     Unavailable(String),
     KeyMissingForExistingDb(String),
 }
 
-#[cfg(target_os = "linux")]
-fn load_or_create_linux_keyring_key(
-    state_dir: &Path,
-    db_exists: bool,
-) -> Result<Zeroizing<[u8; 32]>, KeyringAttemptError> {
+fn vault_keyring_entry(state_dir: &Path) -> Result<keyring_core::Entry, KeyringAttemptError> {
+    #[cfg(target_os = "macos")]
+    use apple_native_keyring_store::keychain::Store;
     use keyring_core::api::CredentialStoreApi;
+    #[cfg(windows)]
+    use windows_native_keyring_store::Store;
+    #[cfg(target_os = "linux")]
+    use zbus_secret_service_keyring_store::Store;
 
     let identity = vault_key_identity(state_dir)
         .map_err(|e| KeyringAttemptError::Unavailable(e.to_string()))?;
-    let store = zbus_secret_service_keyring_store::Store::new()
-        .map_err(|e| KeyringAttemptError::Unavailable(e.to_string()))?;
-    let entry = store
+    let store = Store::new().map_err(|e| KeyringAttemptError::Unavailable(e.to_string()))?;
+    store
         .build(KEYRING_SERVICE, &identity, None)
-        .map_err(|e| KeyringAttemptError::Unavailable(e.to_string()))?;
+        .map_err(|e| KeyringAttemptError::Unavailable(e.to_string()))
+}
 
+fn load_or_create_keyring_key(
+    state_dir: &Path,
+    db_exists: bool,
+) -> Result<Zeroizing<[u8; 32]>, KeyringAttemptError> {
+    let entry = vault_keyring_entry(state_dir)?;
     match entry.get_secret() {
         Ok(secret) => {
             let secret = Zeroizing::new(secret);
@@ -466,7 +468,6 @@ fn load_or_create_linux_keyring_key(
     }
 }
 
-#[cfg(target_os = "linux")]
 fn create_keyring_key(
     entry: &keyring_core::Entry,
 ) -> Result<Zeroizing<[u8; 32]>, KeyringAttemptError> {
@@ -530,6 +531,7 @@ fn load_or_create_file_key(
     }
     temp.write_all(hex_key.as_bytes())?;
     temp.as_file().sync_all()?;
-    temp.persist(key_path).map_err(|e| CryptoError::Io(e.error))?;
+    temp.persist(key_path)
+        .map_err(|e| CryptoError::Io(e.error))?;
     Ok(key)
 }

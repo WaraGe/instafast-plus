@@ -34,6 +34,9 @@ pub const IFBACKUP_AAD: &[u8] = b"instafast-plus:ifbackup:v1";
 pub const MAX_BACKUP_KDF_ROUNDS: u32 = 2_000_000;
 /// Cap individual manifest size to 4 MiB to avoid memory exhaustion on malformed archives.
 const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_PAYLOAD_BYTES: u64 = 640 * 1024 * 1024;
+const MAX_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;
 /// Default aggregate cap for bundled downloaded media (512 MiB).
 pub const DEFAULT_MAX_MEDIA_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -287,7 +290,9 @@ pub fn import_backup(
     let salt = hex::decode(&manifest.kdf_salt_hex)
         .map_err(|_| BackupError::InvalidArchive("invalid KDF salt hex".into()))?;
     if salt.len() < 8 || salt.len() > 64 {
-        return Err(BackupError::InvalidArchive("invalid KDF salt length".into()));
+        return Err(BackupError::InvalidArchive(
+            "invalid KDF salt length".into(),
+        ));
     }
     let nonce_vec = hex::decode(&manifest.nonce_hex)
         .map_err(|_| BackupError::InvalidArchive("invalid nonce hex".into()))?;
@@ -295,11 +300,12 @@ pub fn import_backup(
         .try_into()
         .map_err(|_| BackupError::InvalidArchive("AES-GCM nonce must be 12 bytes".into()))?;
 
-    let mut ciphertext = Vec::new();
-    outer
-        .by_name("payload.enc")
-        .map_err(|_| BackupError::InvalidArchive("missing payload.enc".into()))?
-        .read_to_end(&mut ciphertext)?;
+    let ciphertext = read_backup_entry(
+        outer
+            .by_name("payload.enc")
+            .map_err(|_| BackupError::InvalidArchive("missing payload.enc".into()))?,
+        MAX_PAYLOAD_BYTES,
+    )?;
 
     if sha256_hex(&ciphertext) != manifest.payload_sha256 {
         return Err(BackupError::ChecksumMismatch);
@@ -310,18 +316,21 @@ pub fn import_backup(
 
     let mut inner = ZipArchive::new(Cursor::new(plaintext))?;
 
-    let mut config_raw = String::new();
-    inner
-        .by_name("config.json")
-        .map_err(|_| BackupError::InvalidArchive("missing config.json inside payload".into()))?
-        .read_to_string(&mut config_raw)?;
-    let mut config: AppConfig = serde_json::from_str(&config_raw)?;
+    let config_raw = read_backup_entry(
+        inner.by_name("config.json").map_err(|_| {
+            BackupError::InvalidArchive("missing config.json inside payload".into())
+        })?,
+        MAX_CONFIG_BYTES,
+    )?;
+    let mut config: AppConfig = serde_json::from_slice(&config_raw)?;
     validate_and_clamp(&mut config);
 
-    let mut vault_snapshot_json = String::new();
-    if let Ok(mut entry) = inner.by_name("vault_snapshot.json") {
-        entry.read_to_string(&mut vault_snapshot_json)?;
-    }
+    let vault_snapshot_json = match inner.by_name("vault_snapshot.json") {
+        Ok(entry) => String::from_utf8(read_backup_entry(entry, MAX_SNAPSHOT_BYTES)?)
+            .map_err(|_| BackupError::InvalidArchive("invalid UTF-8 in vault snapshot".into()))?,
+        Err(zip::result::ZipError::FileNotFound) => String::new(),
+        Err(err) => return Err(err.into()),
+    };
 
     let mut restored_media_files = Vec::new();
     if let Some(dest_media_root) = media_restore_dir {
@@ -358,6 +367,25 @@ pub fn import_backup(
         vault_snapshot_json,
         restored_media_files,
     })
+}
+
+fn read_backup_entry(
+    entry: zip::read::ZipFile<'_, impl Read>,
+    max: u64,
+) -> Result<Vec<u8>, BackupError> {
+    if entry.size() > max {
+        return Err(BackupError::InvalidArchive(
+            "backup entry exceeds size limit".into(),
+        ));
+    }
+    let mut bytes = Vec::new();
+    entry.take(max + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max {
+        return Err(BackupError::InvalidArchive(
+            "backup entry exceeds size limit".into(),
+        ));
+    }
+    Ok(bytes)
 }
 
 fn read_and_validate_manifest<R: Read + std::io::Seek>(
@@ -469,4 +497,30 @@ fn collect_media_into_zip<W: Write + std::io::Seek>(
         }
     }
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encrypted_preferences_round_trip_and_reject_wrong_password() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.ifbackup");
+        let config = AppConfig {
+            ghost_direct: true,
+            manual_mark_read: true,
+            ..AppConfig::default()
+        };
+        let options = BackupExportOptions {
+            kdf_rounds: 1_000,
+            ..BackupExportOptions::new("test passphrase", false, None)
+        };
+        export_backup(&path, &config, "{}", &options).unwrap();
+        assert!(import_backup(&path, "wrong password", None).is_err());
+        let restored = import_backup(&path, "test passphrase", None).unwrap();
+        assert!(restored.config.ghost_direct && restored.config.manual_mark_read);
+        assert!(restored.manifest.excludes_sessions);
+        assert!(restored.restored_media_files.is_empty());
+    }
 }

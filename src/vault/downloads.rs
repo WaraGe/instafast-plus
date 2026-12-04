@@ -88,7 +88,11 @@ impl DownloadMediaType {
     pub const fn default_extension(self) -> &'static str {
         match self {
             Self::FeedPhoto | Self::ProfilePic | Self::Carousel => "jpg",
-            Self::FeedVideo | Self::Reel | Self::Story | Self::Highlight | Self::Igtv
+            Self::FeedVideo
+            | Self::Reel
+            | Self::Story
+            | Self::Highlight
+            | Self::Igtv
             | Self::StoryMusic => "mp4",
             Self::Audio => "m4a",
             Self::Direct | Self::ViewOnce => "jpg",
@@ -298,12 +302,10 @@ pub fn upgrade_instagram_cdn_url(url: &str) -> String {
     let Ok(mut parsed) = Url::parse(url) else {
         return url.to_string();
     };
-    if parsed.query_pairs().any(|(k, _)| {
-        matches!(
-            k.as_ref(),
-            "oh" | "oe" | "_nc_ohc" | "efg" | "ccb"
-        )
-    }) {
+    if parsed
+        .query_pairs()
+        .any(|(k, _)| matches!(k.as_ref(), "oh" | "oe" | "_nc_ohc" | "efg" | "ccb"))
+    {
         return url.to_string();
     }
     let segments: Vec<String> = parsed
@@ -412,7 +414,11 @@ impl DownloadManager {
         {
             let (dash_video, dash_audio) = extract_dash_media_urls(mpd);
             if let Some(v_url) = dash_video {
-                return (v_url, "dash".to_string(), req.audio_url.clone().or(dash_audio));
+                return (
+                    v_url,
+                    "dash".to_string(),
+                    req.audio_url.clone().or(dash_audio),
+                );
             }
             if let Some(a_url) = dash_audio {
                 return (a_url, "dash".to_string(), None);
@@ -422,7 +428,40 @@ impl DownloadManager {
     }
 
     /// Inserts a queued download row and spawns it asynchronously on Tokio.
-    pub fn enqueue(&self, mut req: DownloadRequest) -> VaultResult<i64> {
+    pub fn enqueue(&self, req: DownloadRequest) -> VaultResult<i64> {
+        self.enqueue_with_policy(req, false)
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    pub(crate) fn enqueue_displayed_media(
+        &self,
+        account_id: &str,
+        media_type: DownloadMediaType,
+        source: &str,
+        audio: Option<&str>,
+    ) -> VaultResult<i64> {
+        if !is_displayed_media_url(source) || audio.is_some_and(|url| !is_displayed_media_url(url))
+        {
+            return Err(VaultError::InvalidInput("invalid media CDN URL".to_owned()));
+        }
+        self.enqueue_with_policy(
+            DownloadRequest {
+                account_id: account_id.to_owned(),
+                media_type,
+                source_url: source.to_owned(),
+                audio_url: audio.map(str::to_owned),
+                max_resolution: false,
+                ..DownloadRequest::default()
+            },
+            true,
+        )
+    }
+
+    fn enqueue_with_policy(
+        &self,
+        mut req: DownloadRequest,
+        displayed_media: bool,
+    ) -> VaultResult<i64> {
         let (resolved_url, resolved_res, effective_audio) = Self::resolve_initial_url(&req);
         if resolved_url.is_empty() {
             return Err(VaultError::InvalidInput(
@@ -452,7 +491,9 @@ impl DownloadManager {
 
         let mgr = self.clone();
         let fut = async move {
-            let _ = mgr.execute_download(id, req, resolved_url, token).await;
+            let _ = mgr
+                .execute_download(id, req, resolved_url, token, displayed_media)
+                .await;
         };
 
         if let Some(handle) = &self.runtime_handle {
@@ -497,7 +538,8 @@ impl DownloadManager {
             .unwrap_or_else(|p| p.into_inner())
             .insert(id, token.clone());
 
-        self.execute_download(id, req, resolved_url, token).await?;
+        self.execute_download(id, req, resolved_url, token, false)
+            .await?;
         self.get_download(id)?
             .ok_or_else(|| VaultError::NotFound(format!("download record {id} missing")))
     }
@@ -819,6 +861,7 @@ impl DownloadManager {
         req: DownloadRequest,
         resolved_url: String,
         token: CancellationToken,
+        displayed_media: bool,
     ) -> VaultResult<()> {
         let _permit = self
             .semaphore
@@ -827,7 +870,7 @@ impl DownloadManager {
             .map_err(|_| VaultError::Cancelled)?;
 
         let result = self
-            .run_download_pipeline(id, &req, &resolved_url, &token)
+            .run_download_pipeline(id, &req, &resolved_url, &token, displayed_media)
             .await;
 
         self.active_tokens
@@ -869,6 +912,7 @@ impl DownloadManager {
         req: &DownloadRequest,
         resolved_url: &str,
         token: &CancellationToken,
+        displayed_media: bool,
     ) -> VaultResult<()> {
         if token.is_cancelled() {
             return Err(VaultError::Cancelled);
@@ -967,12 +1011,15 @@ impl DownloadManager {
                         "video",
                         req.proxy.as_ref(),
                         token,
+                        displayed_media,
                     )
                     .await
                 {
                     Ok((v_done, v_total, v_ct)) => {
                         let audio_url = cand_audio.as_deref().unwrap_or_default().trim();
-                        let ext = {
+                        let ext = if displayed_media {
+                            "mp4".to_owned()
+                        } else {
                             let inferred = infer_extension_with_hints(
                                 v_ct.as_deref(),
                                 req.media_type_hint.as_deref().or(Some("video")),
@@ -997,24 +1044,48 @@ impl DownloadManager {
                                 "audio",
                                 req.proxy.as_ref(),
                                 token,
+                                displayed_media,
                             )
                             .await;
 
                         match audio_res {
                             Ok((a_done, a_total, _)) => {
-                                let mode = mux_story_or_fallback(
-                                    self.managed_state_dir.as_deref(),
-                                    &tmp_video,
-                                    &tmp_audio,
-                                    &final_path,
-                                )
-                                .await?;
-                                let _ = tokio::fs::remove_file(&tmp_video).await;
-                                if mode == MuxMode::FallbackUnmuxed {
-                                    let sidecar_audio = final_path.with_extension("m4a");
-                                    let _ = tokio::fs::rename(&tmp_audio, &sidecar_audio).await;
-                                } else {
+                                if displayed_media {
+                                    let mux = match super::ffmpeg::resolve_ffmpeg(
+                                        self.managed_state_dir.as_deref(),
+                                    ) {
+                                        Some(binary) => {
+                                            super::ffmpeg::mux_story_video_audio(
+                                                &binary,
+                                                &tmp_video,
+                                                &tmp_audio,
+                                                &final_path,
+                                            )
+                                            .await
+                                        }
+                                        None => Err(VaultError::Ffmpeg(
+                                            "FFmpeg is required to combine a Story with its audio"
+                                                .to_owned(),
+                                        )),
+                                    };
+                                    let _ = tokio::fs::remove_file(&tmp_video).await;
                                     let _ = tokio::fs::remove_file(&tmp_audio).await;
+                                    mux?;
+                                } else {
+                                    let mode = mux_story_or_fallback(
+                                        self.managed_state_dir.as_deref(),
+                                        &tmp_video,
+                                        &tmp_audio,
+                                        &final_path,
+                                    )
+                                    .await?;
+                                    let _ = tokio::fs::remove_file(&tmp_video).await;
+                                    if mode == MuxMode::FallbackUnmuxed {
+                                        let sidecar_audio = final_path.with_extension("m4a");
+                                        let _ = tokio::fs::rename(&tmp_audio, &sidecar_audio).await;
+                                    } else {
+                                        let _ = tokio::fs::remove_file(&tmp_audio).await;
+                                    }
                                 }
                                 let final_size = tokio::fs::metadata(&final_path)
                                     .await
@@ -1026,6 +1097,11 @@ impl DownloadManager {
                                     v_total.saturating_add(a_total).max(final_size),
                                 ));
                                 break;
+                            }
+                            Err(err) if displayed_media || matches!(err, VaultError::Cancelled) => {
+                                let _ = tokio::fs::remove_file(&tmp_video).await;
+                                let _ = tokio::fs::remove_file(&tmp_audio).await;
+                                return Err(err);
                             }
                             Err(err) => {
                                 log::warn!(
@@ -1068,6 +1144,7 @@ impl DownloadManager {
                         dest_hint,
                         req.proxy.as_ref(),
                         token,
+                        displayed_media,
                     )
                     .await
                 {
@@ -1136,7 +1213,13 @@ impl DownloadManager {
         sec_fetch_dest: &str,
         proxy: Option<&ProxyConfig>,
         token: &CancellationToken,
+        displayed_media: bool,
     ) -> VaultResult<(u64, u64, Option<String>)> {
+        const MAX_DISPLAYED_MEDIA: u64 = 250 * 1024 * 1024;
+        if displayed_media && !is_displayed_media_url(url) {
+            return Err(VaultError::InvalidInput("invalid media CDN URL".to_owned()));
+        }
+
         if let Some(local_src) = url.strip_prefix("file://") {
             let bytes = tokio::fs::read(local_src).await?;
             tokio::fs::write(dest, &bytes).await?;
@@ -1152,7 +1235,7 @@ impl DownloadManager {
             return Ok((len, len, mime));
         }
 
-        let client = build_cdn_client(proxy)?;
+        let client = build_cdn_client(proxy, displayed_media)?;
 
         // Intentionally omit `Referer` (Meta CDN rejects or breaks redirects when Referer is set).
         let resp = client
@@ -1173,6 +1256,31 @@ impl DownloadManager {
             .map(ToString::to_string);
         let total = resp.content_length().unwrap_or(0);
 
+        if displayed_media {
+            let mime = content_type
+                .as_deref()
+                .unwrap_or("")
+                .split(';')
+                .next()
+                .unwrap_or("");
+            if !resp.status().is_success()
+                || !matches!(
+                    mime,
+                    "image/jpeg"
+                        | "image/png"
+                        | "image/webp"
+                        | "image/avif"
+                        | "video/mp4"
+                        | "video/webm"
+                        | "audio/mpeg"
+                        | "audio/mp4"
+                        | "audio/aac"
+                )
+                || total > MAX_DISPLAYED_MEDIA
+            {
+                return Err(VaultError::Download("unexpected media response".to_owned()));
+            }
+        }
         let mut file = tokio::fs::File::create(dest).await?;
         let mut stream = resp.bytes_stream();
         let mut done: u64 = 0;
@@ -1183,8 +1291,13 @@ impl DownloadManager {
                 return Err(VaultError::Cancelled);
             }
             let chunk = chunk_res?;
-            file.write_all(&chunk).await?;
             done = done.saturating_add(chunk.len() as u64);
+            if displayed_media && done > MAX_DISPLAYED_MEDIA {
+                return Err(VaultError::Download(
+                    "media exceeds the download limit".to_owned(),
+                ));
+            }
+            file.write_all(&chunk).await?;
 
             self.emit_progress(DownloadProgress {
                 id,
@@ -1272,11 +1385,31 @@ impl DownloadManager {
     }
 }
 
-fn build_cdn_client(proxy: Option<&ProxyConfig>) -> VaultResult<reqwest::Client> {
+pub(crate) fn is_displayed_media_url(raw: &str) -> bool {
+    raw.len() <= 8192
+        && url::Url::parse(raw).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.port().is_none()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.host_str().is_some_and(|host| {
+                    host.ends_with(".cdninstagram.com") || host.ends_with(".fbcdn.net")
+                })
+        })
+}
+
+fn build_cdn_client(
+    proxy: Option<&ProxyConfig>,
+    displayed_media: bool,
+) -> VaultResult<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .read_timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::limited(10));
+        .redirect(if displayed_media {
+            reqwest::redirect::Policy::none()
+        } else {
+            reqwest::redirect::Policy::limited(10)
+        });
 
     if let Some(p) = proxy {
         match p.kind {
@@ -1515,7 +1648,8 @@ pub fn extract_dash_media_urls(mpd_xml: &str) -> (Option<String>, Option<String>
             let Some(url_cap) = base_re.captures(rep_body) else {
                 continue;
             };
-            let url = unescape_xml_entities(url_cap.get(1).map(|m| m.as_str()).unwrap_or("").trim());
+            let url =
+                unescape_xml_entities(url_cap.get(1).map(|m| m.as_str()).unwrap_or("").trim());
             if url.is_empty() {
                 continue;
             }
@@ -1544,7 +1678,8 @@ pub fn extract_dash_media_urls(mpd_xml: &str) -> (Option<String>, Option<String>
         }
 
         if !saw_rep && let Some(url_cap) = base_re.captures(adapt_body) {
-            let url = unescape_xml_entities(url_cap.get(1).map(|m| m.as_str()).unwrap_or("").trim());
+            let url =
+                unescape_xml_entities(url_cap.get(1).map(|m| m.as_str()).unwrap_or("").trim());
             if !url.is_empty() {
                 match adapt_kind.or_else(|| classify_dash_track("", &url)) {
                     Some("audio") => audios.push(AudioCand { url, bandwidth: 0 }),
@@ -1562,7 +1697,8 @@ pub fn extract_dash_media_urls(mpd_xml: &str) -> (Option<String>, Option<String>
     // Fallback when MPD omits AdaptationSet wrappers
     if videos.is_empty() && audios.is_empty() {
         for url_cap in base_re.captures_iter(trimmed) {
-            let url = unescape_xml_entities(url_cap.get(1).map(|m| m.as_str()).unwrap_or("").trim());
+            let url =
+                unescape_xml_entities(url_cap.get(1).map(|m| m.as_str()).unwrap_or("").trim());
             if url.is_empty() {
                 continue;
             }
@@ -1742,7 +1878,8 @@ mod tests {
         );
 
         // Signed CDN URLs must NOT be modified
-        let signed = "https://scontent.cdninstagram.com/v/t51/p640x640/photo.jpg?oh=abc123&oe=67890";
+        let signed =
+            "https://scontent.cdninstagram.com/v/t51/p640x640/photo.jpg?oh=abc123&oe=67890";
         assert_eq!(upgrade_instagram_cdn_url(signed), signed);
     }
 
@@ -1878,13 +2015,7 @@ mod tests {
 
         let (dl, vo) = mgr
             .archive_view_once(
-                "primary",
-                "vo_99",
-                "thread_1",
-                "@joao",
-                "photo",
-                data_url,
-                "Segredo",
+                "primary", "vo_99", "thread_1", "@joao", "photo", data_url, "Segredo",
             )
             .await
             .unwrap();
@@ -1947,7 +2078,8 @@ mod tests {
                 headers_srv.lock().unwrap().push(req_str.clone());
 
                 if req_str.starts_with("GET /primary") {
-                    let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let resp =
+                        "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                     let _ = sock.write_all(resp.as_bytes()).await;
                 } else {
                     let body = b"FAKE_MP4_BYTES_12345";
@@ -2001,7 +2133,10 @@ mod tests {
         assert_eq!(reqs.len(), 2);
         for raw in reqs.iter() {
             let lower = raw.to_ascii_lowercase();
-            assert!(!lower.contains("\r\nreferer:"), "Referer must be omitted: {raw}");
+            assert!(
+                !lower.contains("\r\nreferer:"),
+                "Referer must be omitted: {raw}"
+            );
             assert!(lower.contains("sec-fetch-mode: no-cors"));
             assert!(lower.contains("sec-fetch-site: cross-site"));
             assert!(lower.contains("sec-fetch-dest: video"));

@@ -5,6 +5,7 @@
 //! scripts, live `UserStyleSheet`, `UserContentFilterStore`, nonce-authenticated
 //! `instafast` IPC), `decide-policy` external link handling, and live config hot-reload.
 
+pub use crate::core::url_cleaner::is_embedded_auth_or_challenge_url;
 use crate::core::config::{AccountProfile, AppConfig, ProxyConfig, ProxyKind};
 use crate::core::crypto::generate_session_nonce;
 use crate::core::paths::AppPaths;
@@ -664,38 +665,6 @@ fn build_account_view_set(
         active_stylesheet,
         last_filter_json: compiled.content_filters_json,
     }
-}
-
-/// Returns `true` for embedded human-verification, CAPTCHA, and Meta/Instagram auth hosts
-/// that must always render inside the WebView instead of being opened externally.
-pub fn is_embedded_auth_or_challenge_url(raw: &str) -> bool {
-    let Ok(parsed) = url::Url::parse(raw) else {
-        return false;
-    };
-    let Some(host) = parsed.host_str() else {
-        return false;
-    };
-    let h = host.to_ascii_lowercase();
-    let path = parsed.path().to_ascii_lowercase();
-
-    if (h == "google.com" || h.ends_with(".google.com")) && path.contains("/recaptcha") {
-        return true;
-    }
-
-    const ALLOWED_SUFFIXES: &[&str] = &[
-        "recaptcha.net",
-        "gstatic.com",
-        "arkoselabs.com",
-        "funcaptcha.com",
-        "hcaptcha.com",
-        "challenges.cloudflare.com",
-        "fbsbx.com",
-        "meta.com",
-    ];
-
-    ALLOWED_SUFFIXES
-        .iter()
-        .any(|suffix| h == *suffix || h.ends_with(&format!(".{suffix}")))
 }
 
 fn apply_content_filters(

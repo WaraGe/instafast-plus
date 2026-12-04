@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InstaFast Plus</title>
+<style>
+  :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #101015; color: #f4f4f6; }
+  body { margin: 0; }
+  [hidden] { display: none !important; }
+  header { box-sizing: border-box; height: 52px; padding: 0 12px; display: flex; align-items: center;
+    gap: 6px; border-bottom: 1px solid #35353d; overflow: auto; scrollbar-width: none; }
+  strong { margin-right: 6px; white-space: nowrap; }
+  .accent { color: #f299ca; }
+  main { margin: 32px auto; max-width: 480px; padding: 0 20px 28px; }
+  section, form { display: grid; gap: 10px; }
+  section { padding: 16px 0; border-bottom: 1px solid #35353d; }
+  h1, h2, p { margin: 4px 0; }
+  h2 { font-size: 1.12rem; }
+  button, input, select { box-sizing: border-box; font: inherit; color: inherit;
+    background: #202027; border: 1px solid #41414b; border-radius: 6px; padding: 6px 8px; }
+  button { cursor: pointer; width: fit-content; white-space: nowrap; }
+  button:hover { background: #34343d; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #f299ca; outline-offset: 2px; }
+  label { display: grid; gap: 5px; }
+  label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 8px; }
+  #error { color: #ffadb9; margin: 12px 0; }
+  #pattern { color: #cecad2; }
+</style>
+<header>
+  <strong>InstaFast <span class="accent">Plus</span></strong>
+  <button type="button" data-action="back" data-label="Voltar|Back"></button>
+  <button type="button" data-action="home" data-label="Início|Home"></button>
+  <button type="button" data-action="explore" data-label="Explorar|Explore"></button>
+  <button type="button" data-action="reels">Reels</button>
+  <button type="button" data-action="direct">Direct</button>
+  <button type="button" id="mark-read" data-action="mark_read" data-label="Confirmar leitura|Send read receipt" hidden></button>
+  <button type="button" data-action="reload" data-label="Recarregar|Reload"></button>
+  <button type="button" data-action="save_media" data-label="Salvar mídia|Save media"></button>
+  <button type="button" data-action="downloads" data-label="Downloads|Downloads"></button>
+  <button type="button" data-panel="vault" data-label="Cofre|Vault"></button>
+  <button type="button" data-panel="followers" data-label="Seguidores|Followers"></button>
+  <button type="button" data-panel="palette" data-label="Ir para…|Go to…"></button>
+  <button type="button" data-action="settings" data-label="Configurações|Settings"></button>
+  <button type="button" data-action="lock" data-label="Bloquear|Lock"></button>
+</header>
+<main hidden>
+  <p id="error" role="alert" hidden></p>
+  <form id="unlock" hidden>
+    <h1 data-label="Desbloquear InstaFast Plus|Unlock InstaFast Plus"></h1>
+    <label><span id="secret-label"></span>
+      <input name="secret" type="password" maxlength="256" required autocomplete="off">
+    </label>
+    <p id="pattern" data-label="Digite os pontos de 0 a 8 separados por hífens. A ordem começa no canto superior esquerdo.|Enter nodes 0–8 separated by hyphens. Numbering starts at the top left." hidden></p>
+    <button data-label="Desbloquear|Unlock"></button>
+  </form>
+  <section id="downloads-panel" hidden>
+    <h1 data-label="Downloads|Downloads"></h1>
+    <ul id="download-items"></ul>
+    <button type="button" data-action="convert_audio" data-label="Extrair áudio MP3|Extract MP3 audio"></button>
+    <button type="button" data-action="mux_audio" data-label="Combinar vídeo e áudio|Combine video and audio"></button>
+    <button type="button" data-action="downloads_folder" data-label="Abrir pasta|Open folder"></button>
+    <button type="button" data-action="done" data-label="Concluir|Done"></button>
+  </section>
+  <section id="vault-panel" hidden>
+    <h1 data-label="Cofre|Vault"></h1>
+    <p id="cipher"></p>
+    <p id="vault-records"></p>
+    <h2 data-label="Backup criptografado de preferências|Encrypted preferences backup"></h2>
+    <form id="export-prefs">
+      <label><span data-label="Senha do backup|Backup password"></span><input type="password" name="passphrase" minlength="8" maxlength="256" required autocomplete="new-password"></label>
+      <label><span data-label="Confirmar senha|Confirm password"></span><input type="password" name="confirm" minlength="8" maxlength="256" required autocomplete="new-password"></label>
+      <button data-label="Exportar preferências|Export preferences"></button>
+    </form>
+    <form id="import-prefs">
+      <label><span data-label="Senha do backup|Backup password"></span><input type="password" name="passphrase" maxlength="256" required autocomplete="off"></label>
+      <button data-label="Escolher backup e importar preferências|Choose backup and import preferences"></button>
+    </form>
+    <button type="button" data-action="done" data-label="Concluir|Done"></button>
+  </section>
+  <section id="followers-panel" hidden>
+    <h1 data-label="Seguidores|Followers"></h1>
+    <p id="follower-counts"></p>
+    <button type="button" data-action="import_followers" data-label="Importar arquivos JSON do Instagram|Import Instagram JSON files"></button>
+    <h2 data-label="Mudanças no histórico local|Changes in local history"></h2>
+    <ul id="follower-events"></ul>
+    <button type="button" data-action="done" data-label="Concluir|Done"></button>
+  </section>
+  <section id="palette-panel" hidden>
+    <h1 data-label="Ir para…|Go to…"></h1>
+    <form id="profile">
+      <label><span data-label="Nome de usuário do Instagram|Instagram username"></span><input name="username" maxlength="31" required></label>
+      <button data-label="Abrir perfil|Open profile"></button>
+    </form>
+    <button type="button" data-action="home" data-label="Início|Home"></button>
+    <button type="button" data-action="explore" data-label="Explorar|Explore"></button>
+    <button type="button" data-action="reels">Reels</button>
+    <button type="button" data-action="direct">Direct</button>
+    <button type="button" data-action="done" data-label="Concluir|Done"></button>
+  </section>
+  <div id="settings" hidden>
+    <h1 data-label="Configurações|Settings"></h1>
+    <section id="privacy-section">
+      <h2 data-label="Modo fantasma e anúncios|Ghost Mode and ads"></h2>
+      <p id="safe-mode" data-label="Modo seguro ativo. Reinicie sem --safe-mode para aplicar estes filtros.|Safe mode is active. Restart without --safe-mode to apply these filters." hidden></p>
+      <form id="privacy">
+        <label><input type="checkbox" name="ghost_story"><span data-label="Ocultar visualização de stories|Hide story views"></span></label>
+        <label><input type="checkbox" name="ghost_live"><span data-label="Ocultar presença em lives|Hide live presence"></span></label>
+        <label><input type="checkbox" name="ghost_direct"><span data-label="Suprimir confirmação de leitura no Direct|Suppress Direct read receipts"></span></label>
+        <label><input type="checkbox" name="manual_mark_read"><span data-label="Permitir confirmação manual de leitura|Allow manual read receipts"></span></label>
+        <label><input type="checkbox" name="download_stories_with_music"><span data-label="Incluir áudio disponível nos Stories|Include available Story audio"></span></label>
+        <label><input type="checkbox" name="anti_typing"><span data-label="Ocultar digitação|Hide typing"></span></label>
+        <label><input type="checkbox" name="hide_online_status"><span data-label="Ocultar status online|Hide online status"></span></label>
+        <label><input type="checkbox" name="hide_last_activity"><span data-label="Ocultar última atividade|Hide last activity"></span></label>
+        <label><input type="checkbox" name="block_feed_ads"><span data-label="Filtrar anúncios do feed|Filter feed ads"></span></label>
+        <label><input type="checkbox" name="block_story_ads"><span data-label="Filtrar anúncios em stories|Filter story ads"></span></label>
+        <label><input type="checkbox" name="block_reels_ads"><span data-label="Filtrar anúncios em Reels|Filter Reel ads"></span></label>
+        <label><input type="checkbox" name="block_shopping_ads"><span data-label="Filtrar anúncios de compras|Filter shopping ads"></span></label>
+        <label><input type="checkbox" name="hide_sponsored_posts"><span data-label="Ocultar posts patrocinados|Hide sponsored posts"></span></label>
+        <button data-label="Salvar filtros|Save filters"></button>
+      </form>
+    </section>
+    <section id="chats">
+      <h2 data-label="Proteção por conversa|Conversation protection"></h2>
+      <form id="chat">
+        <label><span data-label="Link ou ID da conversa do Direct|Direct thread URL or ID"></span>
+          <input name="chat" maxlength="2048" required>
+        </label>
+        <label><span data-label="Ação|Action"></span>
+          <select name="operation">
+            <option value="open" data-label="Abrir com credencial|Open with credential"></option>
+            <option value="hide" data-label="Ocultar conversa|Hide conversation"></option>
+            <option value="lock" data-label="Bloquear conversa|Lock conversation"></option>
+            <option value="unprotect" data-label="Remover proteção|Remove protection"></option>
+          </select>
+        </label>
+        <label><span data-label="Credencial para abrir ou alterar uma conversa protegida|Credential to open or change a protected conversation"></span>
+          <input name="secret" type="password" maxlength="256" autocomplete="off">
+        </label>
+        <button data-label="Aplicar|Apply"></button>
+      </form>
+      <details>
+        <summary data-label="Senha exclusiva para conversas|Separate password for conversations"></summary>
+        <form id="chat-secret">
+          <label><span data-label="Credencial atual (se configurada)|Current credential (if configured)"></span>
+            <input name="current" type="password" maxlength="256" autocomplete="off">
+          </label>
+          <label><span data-label="Nova senha|New password"></span>
+            <input name="secret" type="password" minlength="6" maxlength="256" required autocomplete="new-password">
+          </label>
+          <label><span data-label="Confirmar senha|Confirm password"></span>
+            <input name="confirm" type="password" minlength="6" maxlength="256" required autocomplete="new-password">
+          </label>
+          <button data-label="Salvar senha|Save password"></button>
+        </form>
+      </details>
+    </section>
+    <section id="accounts">
+      <h2 data-label="Perfis de conta|Account profiles"></h2>
+      <form id="switch">
+        <label><span data-label="Perfil ativo|Active profile"></span><select name="id"></select></label>
+        <button data-label="Abrir perfil|Open profile"></button>
+      </form>
+      <form id="add">
+        <label><span data-label="Nome do novo perfil|New profile name"></span>
+          <input name="name" maxlength="80" required>
+        </label>
+        <button data-label="Adicionar perfil|Add profile"></button>
+      </form>
+    </section>
+    <section>
+      <h2 data-label="Bloqueio do aplicativo|App Lock"></h2>
+      <form id="lock-settings">
+        <label id="current"><span data-label="Credencial atual|Current credential"></span>
+          <input name="current" type="password" maxlength="256" autocomplete="off">
+        </label>
+        <label><span data-label="Método|Method"></span>
+          <select name="method">
+            <option value="pin">PIN</option>
+            <option value="password" data-label="Senha|Password"></option>
+          </select>
+        </label>
+        <label><span data-label="Nova credencial|New credential"></span>
+          <input name="secret" type="password" maxlength="256" required autocomplete="new-password">
+        </label>
+        <label><span data-label="Confirmar credencial|Confirm credential"></span>
+          <input name="confirm" type="password" maxlength="256" required autocomplete="new-password">
+        </label>
+        <label><span data-label="Bloquear após minutos de inatividade (0 para manual)|Lock after minutes of inactivity (0 for manual)"></span>
+          <input name="minutes" type="number" min="0" max="1440" required>
+        </label>
+        <button data-label="Salvar bloqueio|Save App Lock"></button>
+        <button type="button" id="disable" data-label="Desativar bloqueio|Disable App Lock"></button>
+      </form>
+    </section>
+    <section id="tray-section">
+      <h2 data-label="Bandeja|Tray"></h2>
+      <form id="tray">
+        <label><input name="close" type="checkbox"><span data-label="Ocultar ao fechar a janela|Hide on window close"></span></label>
+        <label><input name="start" type="checkbox"><span data-label="Iniciar na bandeja|Start in the tray"></span></label>
+        <button data-label="Salvar bandeja|Save tray settings"></button>
+      </form>
+    </section>
+    <section><button type="button" data-action="done" data-label="Concluir|Done"></button></section>
+  </div>
+</main>
+<script>
+  const el = id => document.getElementById(id);
+  const send = (action, fields = {}) => window.ipc.postMessage(JSON.stringify({ action, ...fields }));
+  const form = (id, action, transform = data => data) => {
+    el(id).addEventListener('submit', event => {
+      event.preventDefault();
+      send(action, transform(Object.fromEntries(new FormData(event.target))));
+      event.target.querySelectorAll('input[type=password]').forEach(input => input.value = '');
+    });
+  };
+  for (const button of document.querySelectorAll('[data-action]')) {
+    button.onclick = () => send(button.dataset.action);
+  }
+  for (const button of document.querySelectorAll('[data-panel]')) {
+    button.onclick = () => send('open_panel', { panel: button.dataset.panel });
+  }
+  addEventListener('keydown', event => {
+    if (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !previous?.locked) {
+      event.preventDefault();
+      send('open_panel', { panel: 'palette' });
+    }
+  });
+  form('profile', 'open_profile');
+  form('export-prefs', 'export_preferences');
+  form('import-prefs', 'import_preferences');
+  form('unlock', 'unlock');
+  form('switch', 'switch_account');
+  form('add', 'add_account');
+  form('lock-settings', 'save_lock', data => ({ ...data, minutes: Number(data.minutes) }));
+  form('chat', 'chat');
+  form('chat-secret', 'save_chat_secret');
+  form('privacy', 'save_privacy', () => ({
+    options: Object.fromEntries(Array.from(el('privacy').querySelectorAll('input')).map(input => [input.name, input.checked]))
+  }));
+  form('tray', 'tray_settings', data => ({ close_to_tray: !!data.close, start_minimized_to_tray: !!data.start }));
+  el('disable').onclick = () => {
+    const current = el('lock-settings').elements.current;
+    send('disable_lock', { current: current.value });
+    current.value = '';
+  };
+  let previous;
+  function render(state) {
+    const english = state.lang === 'en';
+    document.documentElement.lang = state.lang;
+    document.querySelectorAll('[data-label]').forEach(node => {
+      node.textContent = node.dataset.label.split('|')[Number(english)];
+    });
+    document.querySelector('header').hidden = state.panel;
+    document.querySelector('main').hidden = !state.panel;
+    el('unlock').hidden = !state.locked;
+    el('settings').hidden = !state.panel || state.locked || state.downloadsOpen || !!state.auxPanel;
+    el('mark-read').hidden = !state.manualRead;
+    for (const name of ['vault', 'followers', 'palette']) {
+      el(name + '-panel').hidden = !state.panel || state.locked || state.auxPanel !== name;
+    }
+    if (state.vault) {
+      el('cipher').textContent = state.vault.cipher ? 'SQLCipher ' + state.vault.cipher : 'SQLCipher';
+      el('vault-records').textContent = (english ? 'Existing archive records: ' : 'Registros no arquivo: ') + (state.vault.records ?? '—');
+    }
+    if (state.followers) {
+      const counts = state.followers.overview || {};
+      el('follower-counts').textContent = [
+        [english ? 'Followers' : 'Seguidores', counts.followers_count],
+        [english ? 'Following' : 'Seguindo', counts.following_count],
+        [english ? 'Non-reciprocal' : 'Não recíprocos', counts.non_reciprocal_count]
+      ].map(([label, count]) => label + ' · ' + (count ?? '—')).join('   ');
+      el('follower-events').replaceChildren(...state.followers.events.map(name => {
+        const item = document.createElement('li');
+        item.textContent = '@' + name;
+        return item;
+      }));
+    }
+    el('downloads-panel').hidden = !state.panel || state.locked || !state.downloadsOpen;
+    el('safe-mode').hidden = !state.safeMode;
+    el('chats').hidden = state.demo;
+    if (state.downloadsOpen) {
+      const statuses = english ? ['Queued','In progress','Completed','Failed','Cancelled'] :
+        ['Na fila','Baixando','Concluído','Falhou','Cancelado'];
+      const keys = ['queued','in_progress','completed','failed','cancelled'];
+      const entries = state.downloads.map(item => {
+        const li = document.createElement('li');
+        li.textContent = (item.file || item.kind) + ' · ' + (statuses[keys.indexOf(item.status)] || item.status);
+        if (item.message === 'FFmpeg') li.append(english ? ' · FFmpeg required' : ' · Requer FFmpeg');
+        if (item.status === 'queued' || item.status === 'in_progress') {
+          if (item.total > 0) li.append(' · ' + Math.floor(item.done * 100 / item.total) + '%');
+          const cancel = document.createElement('button');
+          cancel.type = 'button';
+          cancel.textContent = english ? 'Cancel' : 'Cancelar';
+          cancel.onclick = () => send('cancel_media', { id: item.id });
+          li.append(' ', cancel);
+        }
+        return li;
+      });
+      if (!entries.length) {
+        const li = document.createElement('li');
+        li.textContent = english ? 'No downloads in this profile.' : 'Nenhum download neste perfil.';
+        entries.push(li);
+      }
+      el('download-items').replaceChildren(...entries);
+    }
+    if (!previous || previous.panel !== state.panel || previous.selectedChat !== state.selectedChat) {
+      el('chat').elements.chat.value = state.selectedChat || '';
+      if (state.selectedChat && !state.locked) el('chats').scrollIntoView();
+    }
+    if (!previous || previous.panel !== state.panel || JSON.stringify(previous.privacy) !== JSON.stringify(state.privacy)) {
+      for (const input of el('privacy').querySelectorAll('input')) {
+        input.checked = state.privacy[input.name];
+        input.disabled = state.safeMode;
+      }
+      el('privacy').querySelector('button').disabled = state.safeMode;
+    }
+    el('accounts').hidden = state.demo;
+    el('tray-section').hidden = state.demo;
+    document.querySelectorAll('[data-action=back], [data-action=home], [data-action=explore], [data-action=reels], [data-action=direct], [data-action=save_media]')
+      .forEach(button => button.hidden = state.demo);
+    el('error').textContent = state.error;
+    el('error').hidden = !state.error;
+    el('secret-label').textContent = state.method === 'pin' ? 'PIN' : (english ? 'Password or pattern' : 'Senha ou padrão');
+    el('pattern').hidden = state.method !== 'pattern';
+    el('current').hidden = !state.lockEnabled;
+    el('disable').hidden = !state.lockEnabled;
+    if (state.locked && (!previous?.locked || state.error !== previous.error)) {
+      el('unlock').elements.secret.focus();
+    }
+    if (!previous || previous.active !== state.active || previous.panel !== state.panel) {
+      const select = el('switch').elements.id;
+      select.replaceChildren(...state.accounts.map(account => new Option(account.name, account.id)));
+      select.value = state.active;
+    }
+    if (!previous || previous.minutes !== state.minutes || previous.panel !== state.panel) {
+      el('lock-settings').elements.minutes.value = state.minutes;
+      el('lock-settings').elements.method.value = state.method === 'password' ? 'password' : 'pin';
+    }
+    if (!previous || previous.closeToTray !== state.closeToTray || previous.startInTray !== state.startInTray || previous.panel !== state.panel) {
+      el('tray').elements.close.checked = state.closeToTray;
+      el('tray').elements.start.checked = state.startInTray;
+    }
+    previous = state;
+  }
+</script>
+</html>

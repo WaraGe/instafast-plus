@@ -9,8 +9,8 @@ use crate::core::accounts::{add_account, remove_account, switch_account};
 use crate::core::app_lock::AppLockState;
 use crate::core::config::{AppConfig, ConfigStore, ProxyConfig};
 use crate::core::i18n;
-use crate::core::instance::{InstanceCommand, InstanceGuard};
-use crate::core::paths::AppPaths;
+use crate::core::instance::InstanceCommand;
+pub use crate::ui::LaunchOptions;
 use crate::core::url_cleaner::clean_url;
 use crate::ipc::{
     DrawerKind, HudCounters, JsEvent, NavSection, RustCommand, SyncUserEntry, UiAction,
@@ -31,7 +31,7 @@ use crate::ui::vault_drawer::VaultDrawer;
 use crate::ui::view_once_viewer::{MobileFallbackContext, ViewOnceDisplayItem, ViewOnceViewer};
 use crate::ui::webview::WebViewHost;
 use crate::vault::{
-    ArchiveViewOnceInput, DownloadMediaType, DownloadProgress, DownloadRequest, DownloadStatus,
+    ArchiveViewOnceInput, DownloadMediaType, DownloadRequest, DownloadStatus,
     InstagramSessionCookies, MobileFetchError, MobileFetchReport, MobileFetchRequest,
     NotificationKind, RecordDeletedMessageInput, RecordViewOnceInput, TranslationContext,
     TranslationRequest, VaultService, ViewOnceCapture, ViewOnceMobileClient,
@@ -46,19 +46,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
-
-/// Parameters passed from `main.rs` when constructing the primary GTK4 window.
-pub struct LaunchOptions {
-    pub paths: AppPaths,
-    pub config: AppConfig,
-    pub vault: VaultService,
-    pub tokio_rt: Arc<tokio::runtime::Runtime>,
-    pub instance_guard: Option<InstanceGuard>,
-    pub download_progress_rx: async_channel::Receiver<DownloadProgress>,
-    pub initial_url: Option<String>,
-    pub is_demo: bool,
-    pub safe_mode: bool,
-}
 
 const SHELL_BASE_CSS: &str = r#"
 .if-rail-brand-btn {

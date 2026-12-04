@@ -158,6 +158,38 @@ pub fn is_instagram_internal_url(raw: &str) -> bool {
         .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
 }
 
+/// Returns `true` for embedded human-verification, CAPTCHA, and Meta/Instagram auth hosts
+/// that must always render inside the WebView instead of being opened externally.
+pub fn is_embedded_auth_or_challenge_url(raw: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let h = host.to_ascii_lowercase();
+    let path = parsed.path().to_ascii_lowercase();
+
+    if (h == "google.com" || h.ends_with(".google.com")) && path.contains("/recaptcha") {
+        return true;
+    }
+
+    const ALLOWED_SUFFIXES: &[&str] = &[
+        "recaptcha.net",
+        "gstatic.com",
+        "arkoselabs.com",
+        "funcaptcha.com",
+        "hcaptcha.com",
+        "challenges.cloudflare.com",
+        "fbsbx.com",
+        "meta.com",
+    ];
+
+    ALLOWED_SUFFIXES
+        .iter()
+        .any(|suffix| h == *suffix || h.ends_with(&format!(".{suffix}")))
+}
+
 /// Returns `true` when `raw` uses a safe scheme suitable for opening externally (`http`, `https`, `mailto`).
 pub fn is_safe_external_url(raw: &str) -> bool {
     Url::parse(raw.trim())
