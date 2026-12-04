@@ -6,9 +6,6 @@
 
 InstaFast Plus is a Rust desktop client for Instagram with per-account browser sessions and an encrypted SQLCipher vault.
 
-<p align="center">
-  <img src="assets/screenshot-home.png" alt="InstaFast Plus Home" width="820" />
-</p>
 
 ## Platform support
 
