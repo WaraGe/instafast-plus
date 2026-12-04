@@ -18,7 +18,7 @@ use wry::{NewWindowResponse, Rect, WebView, WebViewBuilder};
 
 use crate::core::accounts::{add_account, remove_account, switch_account};
 use crate::core::app_lock::{AppLockState, UnlockOutcome};
-use crate::core::config::{AppConfig, ConfigStore, Language, LockMethod, ProxyKind, ThemePreset};
+use crate::core::config::{AppConfig, ConfigStore, Language, LockMethod, ProxyKind};
 use crate::core::crypto::generate_session_nonce;
 use crate::core::instance::InstanceCommand;
 use crate::core::paths::AppPaths;
@@ -26,7 +26,7 @@ use crate::core::url_cleaner::{
     clean_url, is_embedded_auth_or_challenge_url, is_instagram_internal_url, is_safe_external_url,
 };
 use crate::ipc::{
-    IgProfileSearchHit, JsEnvelope, JsEvent, RustCommand, SyncUserEntry, UnfollowTarget,
+    IgSearchProfile, JsEnvelope, JsEvent, RustCommand, SyncUserEntry, UnfollowTarget,
     copy_text_to_clipboard,
 };
 use crate::mods::compile_all;
@@ -89,7 +89,7 @@ struct DesktopFeatures {
     unfollow_status: String,
     unfollow_running: bool,
     block_verdict: Option<(String, String, bool)>,
-    profile_search_results: Vec<IgProfileSearchHit>,
+    profile_search_results: Vec<IgSearchProfile>,
     profile_search_error: Option<String>,
 }
 
@@ -450,15 +450,19 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                     }
                     Action::ToggleTheme if !lock.is_locked() => {
                         let mut next = options.config.clone();
-                        next.theme = if next.theme == ThemePreset::InstagramLight {
-                            ThemePreset::InstagramDark
+                        next.theme_id = if next.theme_id == "instagram_light" {
+                            "instagram_dark".to_owned()
                         } else {
-                            ThemePreset::InstagramLight
+                            "instagram_light".to_owned()
                         };
-                        store.save(&next)?;
-                        options.config = next;
-                        dispatch_browser_config(browser.as_ref(), &extra.browser_nonce, &options.config);
-                        Ok(())
+                        store.save(&next).map(|()| {
+                            options.config = next;
+                            dispatch_browser_config(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &options.config,
+                            );
+                        })
                     }
                     Action::ToggleGhost if !lock.is_locked() => {
                         let mut next = options.config.clone();
@@ -467,22 +471,26 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         next.ghost_direct = enable;
                         next.ghost_live = enable;
                         next.anti_typing = enable;
-                        store.save(&next)?;
-                        options.config = next;
-                        dispatch_browser_config(browser.as_ref(), &extra.browser_nonce, &options.config);
-                        extra.toast = if enable {
-                            "Modo Fantasma ativado.".to_owned()
-                        } else {
-                            "Modo Fantasma desativado.".to_owned()
-                        };
-                        Ok(())
+                        store.save(&next).map(|()| {
+                            options.config = next;
+                            dispatch_browser_config(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &options.config,
+                            );
+                            extra.toast = if enable {
+                                "Modo Fantasma ativado.".to_owned()
+                            } else {
+                                "Modo Fantasma desativado.".to_owned()
+                            };
+                        })
                     }
                     Action::SyncFollowers if !lock.is_locked() => {
                         extra.followers_sync_status = "Sincronizando seguidores e seguindo...".to_owned();
                         dispatch_to_browser(
                             browser.as_ref(),
                             &extra.browser_nonce,
-                            &RustCommand::SyncFollowers,
+                            &RustCommand::SyncFollowersNow,
                         );
                         Ok(())
                     }
@@ -540,12 +548,12 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                                     burst_pause_min_secs: 30,
                                     burst_pause_max_secs: 60,
                                     precheck_show_many: true,
-                                    profile: Some("balanced".to_owned()),
+                                    profile: "balanced".to_owned(),
                                     hourly_cap: 40,
                                     daily_cap: 150,
                                     already_done_hour: 0,
                                     already_done_day: 0,
-                                    run_id: Some(uuid::Uuid::new_v4().to_string()),
+                                    run_id: uuid::Uuid::new_v4().to_string(),
                                 },
                             );
                         }
@@ -1726,11 +1734,15 @@ fn dispatch_to_browser(browser: Option<&WebView>, nonce: &str, cmd: &RustCommand
 }
 
 fn dispatch_browser_config(browser: Option<&WebView>, nonce: &str, config: &AppConfig) {
-    if let Ok(val) = serde_json::to_value(config) {
-        dispatch_to_browser(browser, nonce, &RustCommand::UpdateConfig(val));
-    }
+    dispatch_to_browser(
+        browser,
+        nonce,
+        &RustCommand::UpdateConfig {
+            config: Box::new(config.clone()),
+        },
+    );
     if let Some(view) = browser {
-        let css = crate::mods::themes::generate_web_css(config);
+        let css = crate::mods::themes::web_css(config);
         if let Ok(css_json) = serde_json::to_string(&css) {
             let js = format!(
                 "(() => {{ let st = document.getElementById('instafast-theme-css'); if (st) st.textContent = {css_json}; }})();"
@@ -1780,10 +1792,10 @@ fn hydrate_anti_delete_to_browser(
                     "thread_id": m.thread_id,
                     "message_id": m.message_id,
                     "sender": m.sender,
-                    "text": m.text,
+                    "text": m.content,
                     "media_url": clean_url,
                     "media_type": media_type,
-                    "sent_at": m.sent_at,
+                    "sent_at": m.original_timestamp,
                     "deleted_at": m.deleted_at,
                 })
             })
@@ -1841,7 +1853,7 @@ fn handle_desktop_js_event(
             text,
             media_url,
             media_type,
-            timestamp,
+            deleted_at,
         } => {
             let stored_url = media_url.map(|u| {
                 if media_type.as_deref() == Some("video") && !u.contains("#if-video") {
@@ -1850,54 +1862,45 @@ fn handle_desktop_js_event(
                     u
                 }
             });
-            let _ = options.vault.record_direct_message(&RecordDirectMessageInput {
-                account_id,
-                thread_id,
-                message_id,
-                sender,
-                text,
-                media_url: stored_url,
-                sent_at: timestamp,
-            });
-        }
-        JsEvent::AntiDeleteDeleted {
-            thread_id,
-            message_id,
-            sender,
-            original_text,
-            media_url,
-            media_type,
-            deleted_at,
-        } => {
-            let marked = options
-                .vault
-                .mark_message_deleted(&account_id, &message_id, Some(&thread_id), deleted_at)
-                .ok()
-                .flatten();
-            if marked.is_none() {
-                let stored_url = media_url.map(|u| {
-                    if media_type.as_deref() == Some("video") && !u.contains("#if-video") {
-                        format!("{u}#if-video")
-                    } else {
-                        u
-                    }
-                });
-                let _ = options
+            let now_ts = chrono::Utc::now().timestamp();
+            if deleted_at > 0 {
+                let marked = options
                     .vault
-                    .record_deleted_message(&RecordDeletedMessageInput {
-                        account_id: account_id.clone(),
-                        thread_id,
-                        message_id,
-                        sender,
-                        text: original_text,
-                        media_url: stored_url,
-                        sent_at: Some(deleted_at),
-                        deleted_at,
-                    });
+                    .mark_message_deleted(&account_id, &message_id, Some(&thread_id), deleted_at)
+                    .ok()
+                    .flatten();
+                if marked.is_none() {
+                    let _ = options
+                        .vault
+                        .record_deleted_message(&RecordDeletedMessageInput {
+                            account_id: account_id.clone(),
+                            thread_id,
+                            message_id,
+                            sender,
+                            content: text,
+                            media_url: stored_url,
+                            deleted_at,
+                        });
+                }
+                hydrate_anti_delete_to_browser(
+                    &options.vault,
+                    browser,
+                    &extra.browser_nonce,
+                    &account_id,
+                );
+            } else {
+                let _ = options.vault.record_direct_message(&RecordDirectMessageInput {
+                    account_id,
+                    thread_id,
+                    message_id,
+                    sender,
+                    content: text.unwrap_or_default(),
+                    media_url: stored_url,
+                    timestamp: now_ts,
+                });
             }
-            hydrate_anti_delete_to_browser(&options.vault, browser, &extra.browser_nonce, &account_id);
         }
-        JsEvent::ViewOnceCaptured {
+        JsEvent::AntiViewOnceCapture {
             thread_id,
             message_id,
             sender,
@@ -1909,12 +1912,13 @@ fn handle_desktop_js_event(
         } => {
             let input = RecordViewOnceInput {
                 account_id,
+                capture_id: message_id,
                 thread_id,
-                message_id,
                 sender,
-                media_url,
-                local_path: None,
                 media_type,
+                source_url: media_url,
+                local_path: String::new(),
+                caption: String::new(),
                 captured_at: chrono::Utc::now().timestamp(),
             };
             let _ = options.vault.record_view_once_capture_ext(
@@ -2105,7 +2109,8 @@ fn handle_desktop_js_event(
         | JsEvent::ForwardMessage { .. }
         | JsEvent::StatsIncrement { .. }
         | JsEvent::NavBadgesUpdate { .. }
-        | JsEvent::ViewOnceInspectRequest { .. } => {}
+        | JsEvent::ViewOnceOpenRequest { .. }
+        | JsEvent::ViewOnceResolveRequest { .. } => {}
     }
 }
 
@@ -2151,7 +2156,7 @@ fn render_shell(
                     .map(|m| {
                         serde_json::json!({
                             "sender": m.sender,
-                            "text": m.text,
+                            "text": m.content,
                             "thread_id": m.thread_id,
                             "media_url": m.media_url,
                         })
@@ -2232,7 +2237,7 @@ fn render_shell(
         "auxPanel": extra.panel, "vault": vault, "followers": followers,
         "manualRead": config.ghost_direct && config.manual_mark_read && !options.safe_mode && !options.is_demo,
         "ghostActive": config.ghost_story || config.ghost_direct || config.ghost_live,
-        "darkTheme": config.theme != ThemePreset::InstagramLight,
+        "darkTheme": config.theme_id != "instagram_light",
         "recentDownload": recent_dl,
         "toast": extra.toast,
         "profileSearch": extra.profile_search_results,
