@@ -25,7 +25,8 @@ jobs:
             libjavascriptcoregtk-6.0-dev \
             libsoup-3.0-dev \
             libssl-dev \
-            pkg-config
+            pkg-config \
+            file
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -50,11 +51,20 @@ jobs:
           tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
           (cd dist && sha256sum "${PKG}.tar.gz" > "${PKG}.tar.gz.sha256")
 
+      - name: Package AppImage
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || github.run_number }}
+        run: |
+          APPIMAGE="instafast-plus-${TAG}-linux-x86_64.AppImage"
+          bash packaging/appimage/package.sh target/release/instafast-plus "dist/${APPIMAGE}"
+          (cd dist && sha256sum "${APPIMAGE}" > "${APPIMAGE}.sha256")
+
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64
           path: |
             dist/*.tar.gz
+            dist/*.AppImage
             dist/*.sha256
 
   build-windows:
