@@ -14,15 +14,13 @@ InstaFast Plus is a Rust desktop client for Instagram with per-account browser s
 | Windows x86_64 | WebView2 | Credential Manager | ZIP containing the executable |
 | macOS 14+ (Apple Silicon and Intel) | WKWebView | Keychain | ZIP containing the app bundle |
 
-Windows and macOS provide isolated account profiles, App Lock, per-conversation protection for recognized Direct threads, and Ghost Mode and ad filtering. With Ghost Direct and manual receipts enabled, **Send read receipt** reloads the selected conversation with a 12-second allowance for Instagram's native receipt for that conversation.
+Windows and macOS run the same injected mod and IPC engine (`js_start`, `js_end`, `themes`) as Linux, providing full feature parity across Ghost Mode (Ghost Story, Ghost Direct, inline double-check manual mark-as-read, Anti-Typing, Ghost Live, presence hiding), native inline media and full-carousel downloads, Story audio muxing, 3-second post-download open/folder bar, long-press HD profile pictures, Direct Anti-Delete archival and inline preservation, View-Once captures, live Unfollow Tracker sync and paced batch unfollowing, the authenticated + anonymous block vs deleted account checker, live `Ctrl+K` / `Cmd+K` profile search, inline translation, per-account proxy and session isolation with logout, encrypted `.ifbackup` preferences, and App Lock / per-chat protection.
 
-**Save media** downloads displayed posts, Reels, and Stories. When a Story exposes a video and its separate audio track in the player, the download can combine them with FFmpeg. The Downloads panel also extracts MP3 audio or combines files you select locally. The Vault panel reports the active account's archive count and handles encrypted preferences backups. The Followers panel builds local history from Instagram JSON exports, and **Go to…** opens a typed Instagram profile or a main section.
+Only OS-level integrations differ: Linux uses WebKitGTK native content-blocker rules alongside JS/DOM filtering and supports `fprintd`/`polkit` biometric unlock, while Windows and macOS use JS/DOM filtering inside WebView2/WKWebView and PIN/password App Lock.
 
-Native WebKit content rules, account automation, private media retrieval, and ephemeral media archival are outside the Windows and macOS port. The desktop preferences backup covers application preferences. Account sessions, vault content and per-conversation credentials stay local.
+WebView data stays local to its platform and profile. Sign in again when moving between Linux, Windows, and macOS.
 
-WebView data stays local to its platform and profile. Sign in again when moving from Linux to Windows or macOS.
-
-## Linux features
+## Features
 
 ### Privacy and Ghost Mode
 

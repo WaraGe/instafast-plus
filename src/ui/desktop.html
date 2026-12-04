@@ -33,15 +33,22 @@
   <button type="button" data-action="explore" data-label="Explorar|Explore"></button>
   <button type="button" data-action="reels">Reels</button>
   <button type="button" data-action="direct">Direct</button>
+  <button type="button" id="ghost-btn" data-action="toggle_ghost" data-label="Fantasma|Ghost"></button>
+  <button type="button" id="theme-btn" data-action="toggle_theme" data-label="Tema|Theme"></button>
   <button type="button" id="mark-read" data-action="mark_read" data-label="Confirmar leitura|Send read receipt" hidden></button>
   <button type="button" data-action="reload" data-label="Recarregar|Reload"></button>
   <button type="button" data-action="save_media" data-label="Salvar mídia|Save media"></button>
   <button type="button" data-action="downloads" data-label="Downloads|Downloads"></button>
   <button type="button" data-panel="vault" data-label="Cofre|Vault"></button>
   <button type="button" data-panel="followers" data-label="Seguidores|Followers"></button>
-  <button type="button" data-panel="palette" data-label="Ir para…|Go to…"></button>
+  <button type="button" data-panel="palette" data-label="Buscar (Ctrl+K)|Search (Ctrl+K)"></button>
   <button type="button" data-action="settings" data-label="Configurações|Settings"></button>
   <button type="button" data-action="lock" data-label="Bloquear|Lock"></button>
+  <span id="recent-dl" hidden style="display:inline-flex;align-items:center;gap:6px;margin-left:auto;">
+    <span id="recent-dl-name" style="font-size:12px;color:#b8b8c2;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+    <button type="button" id="recent-dl-open" data-label="Abrir conteúdo|Open file"></button>
+    <button type="button" id="recent-dl-folder" data-label="Abrir local|Open folder"></button>
+  </span>
 </header>
 <main hidden>
   <p id="error" role="alert" hidden></p>
@@ -65,6 +72,10 @@
     <h1 data-label="Cofre|Vault"></h1>
     <p id="cipher"></p>
     <p id="vault-records"></p>
+    <h2 data-label="Mensagens apagadas preservadas (Anti-Delete)|Preserved deleted messages (Anti-Delete)"></h2>
+    <ul id="vault-deleted-list"></ul>
+    <h2 data-label="Mídias de visualização única (View-Once)|View-Once captures"></h2>
+    <ul id="vault-vo-list"></ul>
     <h2 data-label="Backup criptografado de preferências|Encrypted preferences backup"></h2>
     <form id="export-prefs">
       <label><span data-label="Senha do backup|Backup password"></span><input type="password" name="passphrase" minlength="8" maxlength="256" required autocomplete="new-password"></label>
@@ -78,24 +89,52 @@
     <button type="button" data-action="done" data-label="Concluir|Done"></button>
   </section>
   <section id="followers-panel" hidden>
-    <h1 data-label="Seguidores|Followers"></h1>
+    <h1 data-label="Seguidores &amp; Unfollow Tracker|Followers &amp; Unfollow Tracker"></h1>
     <p id="follower-counts"></p>
-    <button type="button" data-action="import_followers" data-label="Importar arquivos JSON do Instagram|Import Instagram JSON files"></button>
+    <p id="follower-sync-status" style="color:#b8b8c2;font-size:13px;"></p>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button type="button" data-action="sync_followers" data-label="Sincronizar ao vivo|Live sync"></button>
+      <button type="button" data-action="cancel_followers_sync" data-label="Cancelar sync|Cancel sync"></button>
+      <button type="button" data-action="import_followers" data-label="Importar JSON do Instagram|Import Instagram JSON"></button>
+    </div>
+    <h2 data-label="Verificar bloqueio ou perfil apagado|Check block or deleted account"></h2>
+    <form id="block-check-form" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+      <input name="username" placeholder="@usuario" maxlength="64" required style="flex:1;min-width:160px;">
+      <button data-label="Verificar|Check"></button>
+    </form>
+    <div id="block-verdict-box" hidden style="padding:10px;border-radius:8px;background:#1a1a22;border:1px solid #35353d;">
+      <strong id="block-verdict-title" style="display:block;margin-bottom:4px;"></strong>
+      <p id="block-verdict-detail" style="font-size:13px;white-space:pre-line;color:#cecad2;"></p>
+    </div>
+    <h2 data-label="Não seguem de volta|Not following back"></h2>
+    <p id="unfollow-status" style="color:#b8b8c2;font-size:13px;"></p>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button type="button" id="unfollow-batch-btn" data-label="Deixar de seguir lote (20)|Batch unfollow (20)"></button>
+      <button type="button" data-action="pause_unfollow" data-label="Pausar|Pause"></button>
+      <button type="button" data-action="resume_unfollow" data-label="Retomar|Resume"></button>
+      <button type="button" data-action="stop_unfollow" data-label="Parar|Stop"></button>
+    </div>
+    <ul id="non-reciprocal-list"></ul>
     <h2 data-label="Mudanças no histórico local|Changes in local history"></h2>
     <ul id="follower-events"></ul>
     <button type="button" data-action="done" data-label="Concluir|Done"></button>
   </section>
   <section id="palette-panel" hidden>
-    <h1 data-label="Ir para…|Go to…"></h1>
+    <h1 data-label="Buscar perfis e comandos (Ctrl+K)|Search profiles and commands (Ctrl+K)"></h1>
     <form id="profile">
-      <label><span data-label="Nome de usuário do Instagram|Instagram username"></span><input name="username" maxlength="31" required></label>
+      <label><span data-label="Buscar @usuário do Instagram|Search Instagram @username"></span><input id="palette-search-input" name="username" maxlength="64" required autocomplete="off"></label>
       <button data-label="Abrir perfil|Open profile"></button>
     </form>
-    <button type="button" data-action="home" data-label="Início|Home"></button>
-    <button type="button" data-action="explore" data-label="Explorar|Explore"></button>
-    <button type="button" data-action="reels">Reels</button>
-    <button type="button" data-action="direct">Direct</button>
-    <button type="button" data-action="done" data-label="Concluir|Done"></button>
+    <ul id="palette-profile-results"></ul>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+      <button type="button" data-action="home" data-label="Início|Home"></button>
+      <button type="button" data-action="explore" data-label="Explorar|Explore"></button>
+      <button type="button" data-action="reels">Reels</button>
+      <button type="button" data-action="direct">Direct</button>
+      <button type="button" data-panel="followers" data-label="Verificar bloqueio|Block checker"></button>
+      <button type="button" data-action="logout" data-label="Sair da conta|Log out"></button>
+      <button type="button" data-action="done" data-label="Concluir|Done"></button>
+    </div>
   </section>
   <div id="settings" hidden>
     <h1 data-label="Configurações|Settings"></h1>
@@ -158,7 +197,11 @@
       <h2 data-label="Perfis de conta|Account profiles"></h2>
       <form id="switch">
         <label><span data-label="Perfil ativo|Active profile"></span><select name="id"></select></label>
-        <button data-label="Abrir perfil|Open profile"></button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button data-label="Abrir perfil|Open profile"></button>
+          <button type="button" data-action="logout" data-label="Sair da conta (Deslogar)|Log out"></button>
+          <button type="button" id="remove-account-btn" data-label="Remover perfil|Remove profile"></button>
+        </div>
       </form>
       <form id="add">
         <label><span data-label="Nome do novo perfil|New profile name"></span>
@@ -226,11 +269,20 @@
     }
   });
   form('profile', 'open_profile');
+  form('block-check-form', 'check_block_status');
   form('export-prefs', 'export_preferences');
   form('import-prefs', 'import_preferences');
   form('unlock', 'unlock');
   form('switch', 'switch_account');
   form('add', 'add_account');
+  el('unfollow-batch-btn').onclick = () => send('start_unfollow', { usernames: [] });
+  el('remove-account-btn').onclick = () => send('remove_account', { id: el('switch').elements.id.value });
+  let searchDebounce = null;
+  el('palette-search-input').addEventListener('input', event => {
+    clearTimeout(searchDebounce);
+    const query = event.target.value.trim();
+    searchDebounce = setTimeout(() => send('search_profiles', { query }), 260);
+  });
   form('lock-settings', 'save_lock', data => ({ ...data, minutes: Number(data.minutes) }));
   form('chat', 'chat');
   form('chat-secret', 'save_chat_secret');
@@ -255,12 +307,40 @@
     el('unlock').hidden = !state.locked;
     el('settings').hidden = !state.panel || state.locked || state.downloadsOpen || !!state.auxPanel;
     el('mark-read').hidden = !state.manualRead;
+    el('ghost-btn').style.borderColor = state.ghostActive ? '#f299ca' : '#41414b';
+    if (state.recentDownload) {
+      el('recent-dl').hidden = false;
+      el('recent-dl-name').textContent = state.recentDownload.name;
+      el('recent-dl-open').onclick = () => send('open_file', { path: state.recentDownload.path });
+      el('recent-dl-folder').onclick = () => send('open_folder', { path: state.recentDownload.path });
+    } else {
+      el('recent-dl').hidden = true;
+    }
     for (const name of ['vault', 'followers', 'palette']) {
       el(name + '-panel').hidden = !state.panel || state.locked || state.auxPanel !== name;
     }
     if (state.vault) {
       el('cipher').textContent = state.vault.cipher ? 'SQLCipher ' + state.vault.cipher : 'SQLCipher';
       el('vault-records').textContent = (english ? 'Existing archive records: ' : 'Registros no arquivo: ') + (state.vault.records ?? '—');
+      const delItems = (state.vault.deleted || []).map(m => {
+        const li = document.createElement('li');
+        li.textContent = (m.sender || '?') + ': ' + (m.text || (m.media_url ? '[Mídia]' : ''));
+        return li;
+      });
+      el('vault-deleted-list').replaceChildren(...delItems);
+      const voItems = (state.vault.viewOnce || []).map(v => {
+        const li = document.createElement('li');
+        li.textContent = (v.sender || '?') + ' · ' + (v.media_type || 'view_once');
+        if (v.local_path) {
+          const openBtn = document.createElement('button');
+          openBtn.type = 'button';
+          openBtn.textContent = english ? 'Open' : 'Abrir';
+          openBtn.onclick = () => send('open_file', { path: v.local_path });
+          li.append(' ', openBtn);
+        }
+        return li;
+      });
+      el('vault-vo-list').replaceChildren(...voItems);
     }
     if (state.followers) {
       const counts = state.followers.overview || {};
@@ -269,11 +349,43 @@
         [english ? 'Following' : 'Seguindo', counts.following_count],
         [english ? 'Non-reciprocal' : 'Não recíprocos', counts.non_reciprocal_count]
       ].map(([label, count]) => label + ' · ' + (count ?? '—')).join('   ');
+      el('follower-sync-status').textContent = state.followers.syncStatus || '';
+      el('unfollow-status').textContent = state.followers.unfollowStatus || '';
+      if (state.followers.blockVerdict) {
+        el('block-verdict-box').hidden = false;
+        el('block-verdict-title').textContent = state.followers.blockVerdict.title;
+        el('block-verdict-title').style.color = state.followers.blockVerdict.alert ? '#ffadb9' : '#f4f4f6';
+        el('block-verdict-detail').textContent = state.followers.blockVerdict.detail;
+      } else {
+        el('block-verdict-box').hidden = true;
+      }
+      el('non-reciprocal-list').replaceChildren(...(state.followers.nonReciprocal || []).map(name => {
+        const li = document.createElement('li');
+        li.textContent = '@' + name;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = english ? 'Unfollow' : 'Deixar de seguir';
+        btn.onclick = () => send('start_unfollow', { usernames: [name] });
+        li.append(' ', btn);
+        return li;
+      }));
       el('follower-events').replaceChildren(...state.followers.events.map(name => {
         const item = document.createElement('li');
         item.textContent = '@' + name;
         return item;
       }));
+    }
+    if (state.auxPanel === 'palette') {
+      const hits = (state.profileSearch || []).map(hit => {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = '@' + hit.username + (hit.full_name ? ' (' + hit.full_name + ')' : '');
+        btn.onclick = () => send('open_profile', { username: hit.username });
+        li.append(btn);
+        return li;
+      });
+      el('palette-profile-results').replaceChildren(...hits);
     }
     el('downloads-panel').hidden = !state.panel || state.locked || !state.downloadsOpen;
     el('safe-mode').hidden = !state.safeMode;
@@ -286,6 +398,17 @@
         const li = document.createElement('li');
         li.textContent = (item.file || item.kind) + ' · ' + (statuses[keys.indexOf(item.status)] || item.status);
         if (item.message === 'FFmpeg') li.append(english ? ' · FFmpeg required' : ' · Requer FFmpeg');
+        if (item.status === 'completed' && item.path) {
+          const openF = document.createElement('button');
+          openF.type = 'button';
+          openF.textContent = english ? 'Open file' : 'Abrir conteúdo';
+          openF.onclick = () => send('open_file', { path: item.path });
+          const openD = document.createElement('button');
+          openD.type = 'button';
+          openD.textContent = english ? 'Open folder' : 'Abrir local';
+          openD.onclick = () => send('open_folder', { path: item.path });
+          li.append(' ', openF, ' ', openD);
+        }
         if (item.status === 'queued' || item.status === 'in_progress') {
           if (item.total > 0) li.append(' · ' + Math.floor(item.done * 100 / item.total) + '%');
           const cancel = document.createElement('button');

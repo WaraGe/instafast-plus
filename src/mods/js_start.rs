@@ -487,7 +487,8 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
         window.webkit &&
         window.webkit.messageHandlers &&
         window.webkit.messageHandlers.instafast;
-      return Boolean(handler && typeof handler.postMessage === "function");
+      if (handler && typeof handler.postMessage === "function") return true;
+      return Boolean(window.ipc && typeof window.ipc.postMessage === "function");
     }} catch (_) {{
       return false;
     }}
@@ -495,12 +496,15 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
 
   function sendToRust(event) {{
     try {{
+      const payload = JSON.stringify({{ nonce: NONCE, event }});
       const handler =
         window.webkit &&
         window.webkit.messageHandlers &&
         window.webkit.messageHandlers.instafast;
       if (handler && typeof handler.postMessage === "function") {{
-        handler.postMessage(JSON.stringify({{ nonce: NONCE, event }}));
+        handler.postMessage(payload);
+      }} else if (window.ipc && typeof window.ipc.postMessage === "function") {{
+        window.ipc.postMessage("ifjs:" + payload);
       }}
     }} catch (_) {{}}
   }}

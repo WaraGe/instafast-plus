@@ -2,6 +2,8 @@
 //! App Lock / per-chat unlock overlays, StatusNotifierItem tray, Command Palette,
 //! and slide-over drawers for Settings, Downloads, Vault, Followers, and Accounts.
 
+pub mod block_checker;
+
 #[cfg(target_os = "linux")]
 pub mod accounts_drawer;
 #[cfg(target_os = "linux")]

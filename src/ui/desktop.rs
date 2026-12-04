@@ -16,18 +16,30 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use wry::http::{Response, header};
 use wry::{NewWindowResponse, Rect, WebView, WebViewBuilder};
 
-use crate::core::accounts::{add_account, switch_account};
+use crate::core::accounts::{add_account, remove_account, switch_account};
 use crate::core::app_lock::{AppLockState, UnlockOutcome};
-use crate::core::config::{AppConfig, ConfigStore, Language, LockMethod, ProxyKind};
+use crate::core::config::{AppConfig, ConfigStore, Language, LockMethod, ProxyKind, ThemePreset};
 use crate::core::crypto::generate_session_nonce;
 use crate::core::instance::InstanceCommand;
 use crate::core::paths::AppPaths;
 use crate::core::url_cleaner::{
     clean_url, is_embedded_auth_or_challenge_url, is_instagram_internal_url, is_safe_external_url,
 };
+use crate::ipc::{
+    IgProfileSearchHit, JsEnvelope, JsEvent, RustCommand, SyncUserEntry, UnfollowTarget,
+    copy_text_to_clipboard,
+};
+use crate::mods::compile_all;
 use crate::mods::demo_sandbox::build_demo_html;
+use crate::ui::block_checker::{
+    AuthProfileProbe, PublicProfileProbe, check_public_instagram_profile, evaluate_block_verdict,
+};
 use crate::ui::{LaunchOptions, desktop_features as features};
-use crate::vault::{DownloadMediaType, DownloadStatus, NotificationKind};
+use crate::vault::{
+    AntiDeleteFilter, DownloadMediaType, DownloadRequest, DownloadStatus, NotificationKind,
+    RecordDeletedMessageInput, RecordDirectMessageInput, RecordViewOnceInput, TranslationContext,
+    TranslationRequest,
+};
 use zeroize::Zeroizing;
 
 const HOME: &str = "https://www.instagram.com/";
@@ -49,7 +61,16 @@ enum DesktopEvent {
         data: String,
     },
     DownloadChanged,
+    DownloadCompleted(String),
+    ClearRecentDownload(u64),
     MediaProcessed(Result<(), String>),
+    Js(JsEvent),
+    DispatchBrowser(RustCommand),
+    BlockVerdict {
+        title: String,
+        detail: String,
+        is_alert: bool,
+    },
 }
 
 #[derive(Default)]
@@ -60,6 +81,16 @@ struct DesktopFeatures {
     downloads: bool,
     panel: Option<AuxPanel>,
     receipt: Option<features::ReceiptGrant>,
+    browser_nonce: String,
+    recent_download: Option<(u64, String)>,
+    recent_download_gen: u64,
+    toast: String,
+    followers_sync_status: String,
+    unfollow_status: String,
+    unfollow_running: bool,
+    block_verdict: Option<(String, String, bool)>,
+    profile_search_results: Vec<IgProfileSearchHit>,
+    profile_search_error: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, serde::Serialize, Deserialize)]
@@ -138,6 +169,32 @@ enum Action {
     AddAccount {
         name: String,
     },
+    RemoveAccount {
+        id: String,
+    },
+    Logout,
+    ToggleTheme,
+    ToggleGhost,
+    OpenFile {
+        path: String,
+    },
+    OpenFolder {
+        path: String,
+    },
+    SyncFollowers,
+    CancelFollowersSync,
+    StartUnfollow {
+        usernames: Vec<String>,
+    },
+    PauseUnfollow,
+    ResumeUnfollow,
+    StopUnfollow,
+    CheckBlockStatus {
+        username: String,
+    },
+    SearchProfiles {
+        query: String,
+    },
     TraySettings {
         close_to_tray: bool,
         start_minimized_to_tray: bool,
@@ -212,6 +269,11 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
     options.tokio_rt.spawn(async move {
         let mut last = Instant::now();
         while let Ok(event) = progress.recv().await {
+            if event.status == DownloadStatus::Completed && !event.local_path.is_empty() {
+                let _ = progress_proxy.send_event(DesktopEvent::DownloadCompleted(
+                    event.local_path.clone(),
+                ));
+            }
             if matches!(
                 event.status,
                 DownloadStatus::Completed | DownloadStatus::Failed | DownloadStatus::Cancelled
@@ -361,6 +423,201 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                             proxy.clone(),
                         )
                     }
+                    Action::OpenFile { path } if !lock.is_locked() => {
+                        open::that_detached(&path).map_err(Into::into)
+                    }
+                    Action::OpenFolder { path } if !lock.is_locked() => {
+                        let p = std::path::Path::new(&path);
+                        let target = if p.is_file() {
+                            p.parent().unwrap_or(p)
+                        } else {
+                            p
+                        };
+                        open::that_detached(target).map_err(Into::into)
+                    }
+                    Action::Logout if !lock.is_locked() => {
+                        if let Some(view) = browser.as_ref() {
+                            let _ = view.clear_all_browsing_data();
+                            let _ = view.load_url("https://www.instagram.com/accounts/login/");
+                        } else {
+                            pending = Some("https://www.instagram.com/accounts/login/".to_owned());
+                        }
+                        extra.panel = None;
+                        extra.downloads = false;
+                        settings = false;
+                        extra.toast = "Sessão encerrada. Faça login novamente.".to_owned();
+                        Ok(())
+                    }
+                    Action::ToggleTheme if !lock.is_locked() => {
+                        let mut next = options.config.clone();
+                        next.theme = if next.theme == ThemePreset::InstagramLight {
+                            ThemePreset::InstagramDark
+                        } else {
+                            ThemePreset::InstagramLight
+                        };
+                        store.save(&next)?;
+                        options.config = next;
+                        dispatch_browser_config(browser.as_ref(), &extra.browser_nonce, &options.config);
+                        Ok(())
+                    }
+                    Action::ToggleGhost if !lock.is_locked() => {
+                        let mut next = options.config.clone();
+                        let enable = !(next.ghost_story || next.ghost_direct || next.ghost_live);
+                        next.ghost_story = enable;
+                        next.ghost_direct = enable;
+                        next.ghost_live = enable;
+                        next.anti_typing = enable;
+                        store.save(&next)?;
+                        options.config = next;
+                        dispatch_browser_config(browser.as_ref(), &extra.browser_nonce, &options.config);
+                        extra.toast = if enable {
+                            "Modo Fantasma ativado.".to_owned()
+                        } else {
+                            "Modo Fantasma desativado.".to_owned()
+                        };
+                        Ok(())
+                    }
+                    Action::SyncFollowers if !lock.is_locked() => {
+                        extra.followers_sync_status = "Sincronizando seguidores e seguindo...".to_owned();
+                        dispatch_to_browser(
+                            browser.as_ref(),
+                            &extra.browser_nonce,
+                            &RustCommand::SyncFollowers,
+                        );
+                        Ok(())
+                    }
+                    Action::CancelFollowersSync if !lock.is_locked() => {
+                        extra.followers_sync_status = "Sincronização cancelada.".to_owned();
+                        dispatch_to_browser(
+                            browser.as_ref(),
+                            &extra.browser_nonce,
+                            &RustCommand::CancelFollowersSync,
+                        );
+                        Ok(())
+                    }
+                    Action::StartUnfollow { usernames } if !lock.is_locked() => {
+                        let acc = options.config.active_account_id.clone();
+                        let all_targets = options
+                            .vault
+                            .non_reciprocal_targets(&acc, &options.config.unfollow_whitelist)
+                            .unwrap_or_default();
+                        let targets: Vec<UnfollowTarget> = if usernames.is_empty() {
+                            all_targets.into_iter().take(20).collect()
+                        } else {
+                            usernames
+                                .into_iter()
+                                .map(|u| {
+                                    let uid = all_targets
+                                        .iter()
+                                        .find(|t| t.username.eq_ignore_ascii_case(&u))
+                                        .and_then(|t| t.user_id.clone());
+                                    UnfollowTarget {
+                                        username: u,
+                                        user_id: uid,
+                                    }
+                                })
+                                .collect()
+                        };
+                        if targets.is_empty() {
+                            extra.unfollow_status = "Nenhuma conta não recíproca na fila.".to_owned();
+                        } else {
+                            let names: Vec<String> =
+                                targets.iter().map(|t| t.username.clone()).collect();
+                            extra.unfollow_running = true;
+                            extra.unfollow_status =
+                                format!("Iniciando unfollow de {} conta(s)...", targets.len());
+                            dispatch_to_browser(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &RustCommand::UnfollowUsers {
+                                    usernames: names,
+                                    targets,
+                                    delay_min_secs: 6,
+                                    delay_max_secs: 14,
+                                    delay_min_ms: 6_000,
+                                    delay_max_ms: 14_000,
+                                    burst_size: 10,
+                                    burst_pause_min_secs: 30,
+                                    burst_pause_max_secs: 60,
+                                    precheck_show_many: true,
+                                    profile: Some("balanced".to_owned()),
+                                    hourly_cap: 40,
+                                    daily_cap: 150,
+                                    already_done_hour: 0,
+                                    already_done_day: 0,
+                                    run_id: Some(uuid::Uuid::new_v4().to_string()),
+                                },
+                            );
+                        }
+                        Ok(())
+                    }
+                    Action::PauseUnfollow if !lock.is_locked() => {
+                        dispatch_to_browser(
+                            browser.as_ref(),
+                            &extra.browser_nonce,
+                            &RustCommand::PauseAutoUnfollow,
+                        );
+                        Ok(())
+                    }
+                    Action::ResumeUnfollow if !lock.is_locked() => {
+                        dispatch_to_browser(
+                            browser.as_ref(),
+                            &extra.browser_nonce,
+                            &RustCommand::ResumeAutoUnfollow,
+                        );
+                        Ok(())
+                    }
+                    Action::StopUnfollow if !lock.is_locked() => {
+                        extra.unfollow_running = false;
+                        dispatch_to_browser(
+                            browser.as_ref(),
+                            &extra.browser_nonce,
+                            &RustCommand::StopAutoUnfollow,
+                        );
+                        Ok(())
+                    }
+                    Action::CheckBlockStatus { username } if !lock.is_locked() => {
+                        let clean = username
+                            .trim()
+                            .trim_start_matches("https://www.instagram.com/")
+                            .trim_start_matches("https://instagram.com/")
+                            .trim_matches('/')
+                            .trim_start_matches('@')
+                            .to_owned();
+                        if !clean.is_empty() {
+                            extra.block_verdict = Some((
+                                format!("Verificando @{clean}..."),
+                                "Executando consulta autenticada e verificação pública...".to_owned(),
+                                false,
+                            ));
+                            dispatch_to_browser(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &RustCommand::CheckUserBlockStatus {
+                                    request_id: uuid::Uuid::new_v4().to_string(),
+                                    username: clean,
+                                },
+                            );
+                        }
+                        Ok(())
+                    }
+                    Action::SearchProfiles { query } if !lock.is_locked() => {
+                        let q = query.trim().to_owned();
+                        if q.is_empty() {
+                            extra.profile_search_results.clear();
+                            extra.profile_search_error = None;
+                        } else {
+                            dispatch_to_browser(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &RustCommand::SearchIgProfiles {
+                                    request_id: uuid::Uuid::new_v4().to_string(),
+                                    query: q,
+                                },
+                            );
+                        }
+                        Ok(())
+                    }
                     _ => apply_action(
                         action,
                         &mut options.config,
@@ -419,6 +676,45 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
             Event::UserEvent(DesktopEvent::DownloadChanged) if extra.downloads && settings => {
                 refresh = true
             }
+            Event::UserEvent(DesktopEvent::DownloadCompleted(path)) => {
+                extra.recent_download_gen = extra.recent_download_gen.wrapping_add(1);
+                let gen = extra.recent_download_gen;
+                extra.recent_download = Some((gen, path));
+                let p = proxy.clone();
+                options.tokio_rt.spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    let _ = p.send_event(DesktopEvent::ClearRecentDownload(gen));
+                });
+                refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::ClearRecentDownload(gen)) => {
+                if extra.recent_download.as_ref().is_some_and(|(g, _)| *g == gen) {
+                    extra.recent_download = None;
+                    refresh = true;
+                }
+            }
+            Event::UserEvent(DesktopEvent::DispatchBrowser(cmd)) => {
+                dispatch_to_browser(browser.as_ref(), &extra.browser_nonce, &cmd);
+            }
+            Event::UserEvent(DesktopEvent::BlockVerdict {
+                title,
+                detail,
+                is_alert,
+            }) => {
+                extra.block_verdict = Some((title, detail, is_alert));
+                refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::Js(js_event)) if !lock.is_locked() => {
+                handle_desktop_js_event(
+                    js_event,
+                    &options,
+                    browser.as_ref(),
+                    &mut extra,
+                    &mut settings,
+                    proxy.clone(),
+                );
+                refresh = true;
+            }
             _ => (),
         }
 
@@ -446,6 +742,7 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                     error = err.to_string();
                 }
             } else {
+                let nonce = generate_session_nonce();
                 match build_browser(
                     &window,
                     &options,
@@ -453,8 +750,12 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                     navigation.as_deref(),
                     extra.allowed_chat.as_deref(),
                     extra.receipt.take().as_ref(),
+                    &nonce,
                 ) {
-                    Ok(view) => browser = Some(view),
+                    Ok(view) => {
+                        extra.browser_nonce = nonce;
+                        browser = Some(view);
+                    }
                     Err(err) => {
                         error = err.to_string();
                         settings = true;
@@ -722,6 +1023,28 @@ fn apply_action(
             browser.take();
             *settings = false;
         }
+        Action::RemoveAccount { id } => {
+            let mut next = config.clone();
+            remove_account(&mut next, &id)?;
+            store.save(&next)?;
+            *config = next;
+            extra.allowed_chat = None;
+            browser.take();
+            *settings = false;
+        }
+        Action::Logout
+        | Action::ToggleTheme
+        | Action::ToggleGhost
+        | Action::OpenFile { .. }
+        | Action::OpenFolder { .. }
+        | Action::SyncFollowers
+        | Action::CancelFollowersSync
+        | Action::StartUnfollow { .. }
+        | Action::PauseUnfollow
+        | Action::ResumeUnfollow
+        | Action::StopUnfollow
+        | Action::CheckBlockStatus { .. }
+        | Action::SearchProfiles { .. } => (),
         Action::TraySettings {
             close_to_tray,
             start_minimized_to_tray,
@@ -775,10 +1098,42 @@ fn build_browser(
     proxy: EventLoopProxy<DesktopEvent>,
     initial: Option<&str>,
     allowed_chat: Option<&str>,
-    receipt: Option<&features::ReceiptGrant>,
+    _receipt: Option<&features::ReceiptGrant>,
+    session_nonce: &str,
 ) -> anyhow::Result<WebView> {
     let (_, bounds) = view_bounds(window, false);
     let config = &options.config;
+    let nonce = session_nonce.to_owned();
+    let compiled = (!options.safe_mode).then(|| compile_all(config, &nonce));
+    let mods_css_and_end = compiled.as_ref().map(|c| {
+        let css_json = serde_json::to_string(&c.web_css).unwrap_or_else(|_| "\"\"".to_owned());
+        format!(
+            r#"(() => {{
+  const injectCss = () => {{
+    if (!document.head && !document.documentElement) return;
+    let st = document.getElementById('instafast-theme-css');
+    if (!st) {{
+      st = document.createElement('style');
+      st.id = 'instafast-theme-css';
+      (document.head || document.documentElement).appendChild(st);
+    }}
+    st.textContent = {css_json};
+  }};
+  const runEnd = () => {{
+    injectCss();
+    {js_end}
+  }};
+  if (document.readyState === 'loading') {{
+    document.addEventListener('DOMContentLoaded', runEnd, {{ once: true }});
+  }} else {{
+    runEnd();
+  }}
+}})();"#,
+            css_json = css_json,
+            js_end = c.js_end
+        )
+    });
+
     if options.is_demo {
         let html = build_demo_html(config);
         #[cfg(windows)]
@@ -787,26 +1142,36 @@ fn build_browser(
         let demo_url = "instafast://localhost/";
         let directory = options.paths.state.join("demo-webview");
         let mut context = wry::WebContext::new(Some(directory));
-        return Ok(WebViewBuilder::new_with_web_context(&mut context)
+        let demo_nonce = nonce.clone();
+        let demo_proxy = proxy.clone();
+        let mut demo_builder = WebViewBuilder::new_with_web_context(&mut context)
             .with_url(demo_url)
-            .with_initialization_script(features::privacy_script(config, options.safe_mode, true, "", None, None))
             .with_incognito(true)
             .with_navigation_handler(move |url| url == demo_url)
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_ipc_handler(move |message| {
+                if let Some(raw) = message.body().strip_prefix("ifjs:")
+                    && let Ok(env) = serde_json::from_str::<JsEnvelope>(raw)
+                    && env.nonce == demo_nonce
+                {
+                    let _ = demo_proxy.send_event(DesktopEvent::Js(env.event));
+                }
+            })
             .with_custom_protocol("instafast".into(), move |_, _| {
                 html_response(html.as_str(), "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'")
             })
-            .with_bounds(bounds)
-            .build_as_child(window)?);
+            .with_bounds(bounds);
+        if let Some(c) = &compiled {
+            demo_builder = demo_builder.with_initialization_script(c.js_start.clone());
+        }
+        if let Some(end_script) = mods_css_and_end {
+            demo_builder = demo_builder.with_initialization_script(end_script);
+        }
+        return Ok(demo_builder.build_as_child(window)?);
     }
 
     let account = config.active_account().context("Nenhum perfil de conta.")?;
-    anyhow::ensure!(
-        account.proxy.kind == ProxyKind::System,
-        "Este perfil exige um proxy personalizado. Abra-o no Linux."
-    );
     let mut context = wry::WebContext::new(Some(native_profile_dir(&options.paths, &account.id)));
-    let nonce = generate_session_nonce();
     let script = format!(
         r#"(() => {{
           const send = window.ipc.postMessage.bind(window.ipc);
@@ -838,14 +1203,6 @@ fn build_browser(
         .chain(&config.locked_chats)
         .cloned()
         .collect::<std::collections::HashSet<_>>();
-    let privacy = features::privacy_script(
-        config,
-        options.safe_mode,
-        false,
-        &nonce,
-        allowed_chat,
-        receipt,
-    );
     let chat_prefix = format!("{nonce}:chat:");
     let palette_request = format!("{nonce}:palette");
     let download_dir = config.download_dir.clone();
@@ -854,18 +1211,24 @@ fn build_browser(
     let mut builder = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(initial.unwrap_or(HOME))
         .with_initialization_script(script)
-        .with_initialization_script(privacy)
         .with_ipc_handler(move |message| {
             if !instagram_url(&message.uri().to_string()) {
                 return;
             }
-            if message.body() == &nonce {
+            let body = message.body();
+            if let Some(raw) = body.strip_prefix("ifjs:") {
+                if let Ok(env) = serde_json::from_str::<JsEnvelope>(raw)
+                    && env.nonce == nonce
+                {
+                    let _ = renew.send_event(DesktopEvent::Js(env.event));
+                }
+            } else if body == &nonce {
                 let _ = renew.send_event(DesktopEvent::Activity);
-            } else if message.body() == &palette_request {
+            } else if body == &palette_request {
                 let _ = renew.send_event(DesktopEvent::Action(Action::OpenPanel {
                     panel: AuxPanel::Palette,
                 }));
-            } else if let Some(id) = message.body().strip_prefix(&chat_prefix)
+            } else if let Some(id) = body.strip_prefix(&chat_prefix)
                 && features::valid_chat(id)
             {
                 let _ = renew.send_event(DesktopEvent::ProtectedChat(id.to_owned()));
@@ -927,6 +1290,23 @@ fn build_browser(
             }
         })
         .with_bounds(bounds);
+    if let Some(c) = &compiled {
+        builder = builder.with_initialization_script(c.js_start.clone());
+    }
+    if let Some(end_script) = mods_css_and_end {
+        builder = builder.with_initialization_script(end_script);
+    }
+    if account.proxy.kind != ProxyKind::System && !account.proxy.host.trim().is_empty() && account.proxy.port > 0 {
+        let ep = wry::ProxyEndpoint {
+            host: account.proxy.host.trim().to_owned(),
+            port: account.proxy.port.to_string(),
+        };
+        let pcfg = match account.proxy.kind {
+            ProxyKind::Socks5 => wry::ProxyConfig::Socks5(ep),
+            _ => wry::ProxyConfig::Http(ep),
+        };
+        builder = builder.with_proxy_config(pcfg);
+    }
     if let Some(ua) = &account.user_agent_override {
         builder = builder.with_user_agent(ua);
     }
@@ -1328,6 +1708,407 @@ fn view_bounds(window: &Window, panel: bool) -> (Rect, Rect) {
     )
 }
 
+fn dispatch_to_browser(browser: Option<&WebView>, nonce: &str, cmd: &RustCommand) {
+    let Some(view) = browser else { return };
+    if nonce.is_empty() {
+        return;
+    }
+    let Ok(cmd_json) = serde_json::to_string(cmd) else {
+        return;
+    };
+    let Ok(nonce_json) = serde_json::to_string(nonce) else {
+        return;
+    };
+    let js = format!(
+        "if (typeof window.__instafastDispatch === 'function') {{ window.__instafastDispatch({nonce_json}, {cmd_json}); }}"
+    );
+    report(view.evaluate_script(&js));
+}
+
+fn dispatch_browser_config(browser: Option<&WebView>, nonce: &str, config: &AppConfig) {
+    if let Ok(val) = serde_json::to_value(config) {
+        dispatch_to_browser(browser, nonce, &RustCommand::UpdateConfig(val));
+    }
+    if let Some(view) = browser {
+        let css = crate::mods::themes::generate_web_css(config);
+        if let Ok(css_json) = serde_json::to_string(&css) {
+            let js = format!(
+                "(() => {{ let st = document.getElementById('instafast-theme-css'); if (st) st.textContent = {css_json}; }})();"
+            );
+            report(view.evaluate_script(&js));
+        }
+    }
+}
+
+fn hydrate_anti_delete_to_browser(
+    vault: &crate::vault::VaultService,
+    browser: Option<&WebView>,
+    nonce: &str,
+    account_id: &str,
+) {
+    let filter = AntiDeleteFilter {
+        account_id: Some(account_id.to_owned()),
+        thread_id: None,
+        search: None,
+        limit: 200,
+        offset: 0,
+    };
+    if let Ok(rows) = vault.list_deleted_messages(&filter) {
+        let items: Vec<serde_json::Value> = rows
+            .into_iter()
+            .map(|m| {
+                let (clean_url, media_type) = match m.media_url {
+                    Some(raw) => {
+                        let lower = raw.to_ascii_lowercase();
+                        let is_vid = lower.contains("#if-video")
+                            || lower.contains(".mp4")
+                            || lower.contains(".webm")
+                            || lower.contains(".mov")
+                            || lower.contains("/o1/v/")
+                            || lower.contains("/v/t50")
+                            || lower.contains("/v/t42")
+                            || lower.contains("video_mp4");
+                        let stripped = raw.strip_suffix("#if-video").unwrap_or(&raw).to_owned();
+                        (
+                            Some(stripped),
+                            Some(if is_vid { "video" } else { "image" }),
+                        )
+                    }
+                    None => (None, None),
+                };
+                serde_json::json!({
+                    "thread_id": m.thread_id,
+                    "message_id": m.message_id,
+                    "sender": m.sender,
+                    "text": m.text,
+                    "media_url": clean_url,
+                    "media_type": media_type,
+                    "sent_at": m.sent_at,
+                    "deleted_at": m.deleted_at,
+                })
+            })
+            .collect();
+        dispatch_to_browser(browser, nonce, &RustCommand::HydrateAntiDelete { items });
+    }
+}
+
+fn handle_desktop_js_event(
+    event: JsEvent,
+    options: &LaunchOptions,
+    browser: Option<&WebView>,
+    extra: &mut DesktopFeatures,
+    settings: &mut bool,
+    proxy: EventLoopProxy<DesktopEvent>,
+) {
+    let account_id = options.config.active_account_id.clone();
+    let active_proxy = options
+        .config
+        .active_account()
+        .map(|a| a.proxy.clone())
+        .filter(|p| p.kind != ProxyKind::System);
+
+    match event {
+        JsEvent::DownloadMedia {
+            url,
+            media_type,
+            filename_hint,
+            audio_url,
+            username,
+            max_resolution,
+        } => {
+            let req = DownloadRequest {
+                account_id,
+                media_type: DownloadMediaType::from_str_lossy(&media_type),
+                source_url: url,
+                audio_url,
+                username,
+                filename_hint,
+                max_resolution: max_resolution || options.config.download_max_resolution,
+                custom_dir: Some(options.config.download_dir.clone()),
+                proxy: active_proxy,
+                ..Default::default()
+            };
+            if let Err(err) = options.vault.enqueue_download(req) {
+                extra.toast = format!("Erro ao baixar mídia: {err}");
+            } else {
+                extra.toast = "Download iniciado...".to_owned();
+            }
+        }
+        JsEvent::AntiDeleteCapture {
+            thread_id,
+            message_id,
+            sender,
+            text,
+            media_url,
+            media_type,
+            timestamp,
+        } => {
+            let stored_url = media_url.map(|u| {
+                if media_type.as_deref() == Some("video") && !u.contains("#if-video") {
+                    format!("{u}#if-video")
+                } else {
+                    u
+                }
+            });
+            let _ = options.vault.record_direct_message(&RecordDirectMessageInput {
+                account_id,
+                thread_id,
+                message_id,
+                sender,
+                text,
+                media_url: stored_url,
+                sent_at: timestamp,
+            });
+        }
+        JsEvent::AntiDeleteDeleted {
+            thread_id,
+            message_id,
+            sender,
+            original_text,
+            media_url,
+            media_type,
+            deleted_at,
+        } => {
+            let marked = options
+                .vault
+                .mark_message_deleted(&account_id, &message_id, Some(&thread_id), deleted_at)
+                .ok()
+                .flatten();
+            if marked.is_none() {
+                let stored_url = media_url.map(|u| {
+                    if media_type.as_deref() == Some("video") && !u.contains("#if-video") {
+                        format!("{u}#if-video")
+                    } else {
+                        u
+                    }
+                });
+                let _ = options
+                    .vault
+                    .record_deleted_message(&RecordDeletedMessageInput {
+                        account_id: account_id.clone(),
+                        thread_id,
+                        message_id,
+                        sender,
+                        text: original_text,
+                        media_url: stored_url,
+                        sent_at: Some(deleted_at),
+                        deleted_at,
+                    });
+            }
+            hydrate_anti_delete_to_browser(&options.vault, browser, &extra.browser_nonce, &account_id);
+        }
+        JsEvent::ViewOnceCaptured {
+            thread_id,
+            message_id,
+            sender,
+            media_url,
+            media_type,
+            view_mode,
+            thread_aliases,
+            ..
+        } => {
+            let input = RecordViewOnceInput {
+                account_id,
+                thread_id,
+                message_id,
+                sender,
+                media_url,
+                local_path: None,
+                media_type,
+                captured_at: chrono::Utc::now().timestamp(),
+            };
+            let _ = options.vault.record_view_once_capture_ext(
+                &input,
+                view_mode.as_deref(),
+                &thread_aliases,
+            );
+        }
+        JsEvent::TranslateRequest {
+            request_id,
+            context,
+            text,
+            target_lang,
+        } => {
+            let vault = options.vault.clone();
+            let lang = if target_lang.trim().is_empty() {
+                options.config.translate_target_lang.clone()
+            } else {
+                target_lang
+            };
+            let req = TranslationRequest {
+                request_id: request_id.clone(),
+                text,
+                source_lang: None,
+                target_lang: lang,
+                context: TranslationContext::from_str_lossy(&context),
+            };
+            let p = proxy.clone();
+            options.tokio_rt.spawn(async move {
+                let res = vault.translate(&req).await;
+                let cmd = RustCommand::TranslationResult {
+                    request_id,
+                    translated_text: res.translated_text,
+                    detected_lang: None,
+                    error: res.error,
+                };
+                let _ = p.send_event(DesktopEvent::DispatchBrowser(cmd));
+            });
+        }
+        JsEvent::OpenExternalUrl { url } => {
+            open_external(&url, options.config.clean_outbound_urls);
+        }
+        JsEvent::CopyText { text, .. } => {
+            let _ = copy_text_to_clipboard(&text);
+            extra.toast = "Copiado para a área de transferência.".to_owned();
+        }
+        JsEvent::RequestChatUnlock { thread_id, .. } => {
+            extra.selected_chat = Some(thread_id);
+            extra.downloads = false;
+            extra.panel = None;
+            *settings = true;
+        }
+        JsEvent::FollowersSync {
+            followers,
+            following,
+            follower_entries,
+            following_entries,
+            complete,
+            ..
+        } => {
+            if !complete {
+                extra.followers_sync_status = "Sincronização incompleta.".to_owned();
+                return;
+            }
+            let f_entries: Vec<SyncUserEntry> = if !follower_entries.is_empty() {
+                follower_entries
+            } else {
+                followers
+                    .into_iter()
+                    .map(|u| SyncUserEntry {
+                        username: u,
+                        user_id: None,
+                    })
+                    .collect()
+            };
+            let g_entries: Vec<SyncUserEntry> = if !following_entries.is_empty() {
+                following_entries
+            } else {
+                following
+                    .into_iter()
+                    .map(|u| SyncUserEntry {
+                        username: u,
+                        user_id: None,
+                    })
+                    .collect()
+            };
+            if let Ok(res) =
+                options
+                    .vault
+                    .record_snapshot_with_ids(&account_id, &f_entries, &g_entries)
+            {
+                extra.followers_sync_status = format!(
+                    "Sincronizado: {} seguidores · {} seguindo · {} novos unfollows",
+                    f_entries.len(),
+                    g_entries.len(),
+                    res.unfollowed_me.len()
+                );
+            }
+        }
+        JsEvent::FollowersSyncProgress { message, .. } => {
+            extra.followers_sync_status = message;
+        }
+        JsEvent::UnfollowResult {
+            username,
+            user_id,
+            outcome,
+            error,
+            ..
+        } => {
+            let eff = if outcome.trim().is_empty() {
+                "error"
+            } else {
+                outcome.trim()
+            };
+            let _ = options.vault.record_unfollow_outcome(
+                &account_id,
+                &username,
+                user_id.as_deref(),
+                eff,
+                error.as_deref(),
+            );
+        }
+        JsEvent::UnfollowProgress {
+            message,
+            running,
+            ..
+        } => {
+            extra.unfollow_running = running;
+            extra.unfollow_status = message;
+        }
+        JsEvent::ViewerProfileUpdate { .. } => {
+            hydrate_anti_delete_to_browser(&options.vault, browser, &extra.browser_nonce, &account_id);
+        }
+        JsEvent::IgProfileSearchResult {
+            profiles, error, ..
+        } => {
+            extra.profile_search_results = profiles;
+            extra.profile_search_error = error;
+        }
+        JsEvent::BlockStatusCheckResult {
+            username,
+            auth_found,
+            auth_status,
+            has_blocked_viewer,
+            blocked_by_viewer,
+            is_private,
+            full_name,
+            followers_count,
+            posts_count,
+            auth_error,
+            ..
+        } => {
+            let auth_probe = AuthProfileProbe {
+                username: username.clone(),
+                found: auth_found,
+                status: auth_status,
+                has_blocked_viewer,
+                blocked_by_viewer,
+                is_private,
+                full_name,
+                followers_count,
+                posts_count,
+                error: auth_error,
+            };
+            if auth_probe.found {
+                let (title, detail, is_alert) =
+                    evaluate_block_verdict(&auth_probe, &PublicProfileProbe::Skipped);
+                extra.block_verdict = Some((title, detail, is_alert));
+            } else {
+                let p = proxy.clone();
+                options.tokio_rt.spawn(async move {
+                    let pub_probe =
+                        check_public_instagram_profile(&username, active_proxy.as_ref()).await;
+                    let (title, detail, is_alert) =
+                        evaluate_block_verdict(&auth_probe, &pub_probe);
+                    let _ = p.send_event(DesktopEvent::BlockVerdict {
+                        title,
+                        detail,
+                        is_alert,
+                    });
+                });
+            }
+        }
+        JsEvent::Toast { message, .. } => {
+            extra.toast = message;
+        }
+        JsEvent::ManualMarkRead { .. }
+        | JsEvent::ForwardMessage { .. }
+        | JsEvent::StatsIncrement { .. }
+        | JsEvent::NavBadgesUpdate { .. }
+        | JsEvent::ViewOnceInspectRequest { .. } => {}
+    }
+}
+
 fn render_shell(
     shell: &WebView,
     options: &LaunchOptions,
@@ -1342,6 +2123,7 @@ fn render_shell(
             .into_iter().map(|record| serde_json::json!({
                 "status": record.status.as_str(),
                 "id": record.id, "done": record.bytes_done, "total": record.bytes_total,
+                "path": record.local_path,
                 "message": record.error_message.as_deref().map(|msg| {
                     if msg.contains("FFmpeg") { "FFmpeg" } else { "" }
                 }),
@@ -1353,21 +2135,74 @@ fn render_shell(
     };
     let (vault, followers) = if panel && !lock.is_locked() {
         match extra.panel {
-            Some(AuxPanel::Vault) => (
-                serde_json::json!({
-                    "cipher": options.vault.cipher_version().ok(),
-                    "records": options.vault.count_deleted_messages(Some(&config.active_account_id)).ok()
-                }),
-                serde_json::Value::Null,
-            ),
+            Some(AuxPanel::Vault) => {
+                let acc = &config.active_account_id;
+                let deleted = options
+                    .vault
+                    .list_deleted_messages(&AntiDeleteFilter {
+                        account_id: Some(acc.clone()),
+                        thread_id: None,
+                        search: None,
+                        limit: 40,
+                        offset: 0,
+                    })
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|m| {
+                        serde_json::json!({
+                            "sender": m.sender,
+                            "text": m.text,
+                            "thread_id": m.thread_id,
+                            "media_url": m.media_url,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let view_once = options
+                    .vault
+                    .list_view_once_captures(Some(acc), 25)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|v| {
+                        serde_json::json!({
+                            "sender": v.sender,
+                            "media_type": v.media_type,
+                            "local_path": v.local_path,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                (
+                    serde_json::json!({
+                        "cipher": options.vault.cipher_version().ok(),
+                        "records": options.vault.count_deleted_messages(Some(acc)).ok(),
+                        "deleted": deleted,
+                        "viewOnce": view_once,
+                    }),
+                    serde_json::Value::Null,
+                )
+            }
             Some(AuxPanel::Followers) => {
                 let account = &config.active_account_id;
+                let non_reciprocal = options
+                    .vault
+                    .non_reciprocal_targets(account, &config.unfollow_whitelist)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .take(50)
+                    .map(|t| t.username)
+                    .collect::<Vec<_>>();
                 (
                     serde_json::Value::Null,
                     serde_json::json!({
                         "overview": options.vault.followers_overview(account).ok(),
                         "events": options.vault.list_unfollow_events(account, None, 50).unwrap_or_default()
-                            .into_iter().map(|row| row.username).collect::<Vec<_>>()
+                            .into_iter().map(|row| row.username).collect::<Vec<_>>(),
+                        "nonReciprocal": non_reciprocal,
+                        "syncStatus": extra.followers_sync_status,
+                        "unfollowStatus": extra.unfollow_status,
+                        "unfollowRunning": extra.unfollow_running,
+                        "blockVerdict": extra.block_verdict.as_ref().map(|(t, d, a)| serde_json::json!({
+                            "title": t, "detail": d, "alert": a
+                        })),
                     }),
                 )
             }
@@ -1381,6 +2216,13 @@ fn render_shell(
         .iter()
         .map(|account| serde_json::json!({ "id": account.id, "name": account.display_name }))
         .collect();
+    let recent_dl = extra.recent_download.as_ref().map(|(_, p)| {
+        let name = std::path::Path::new(p)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(p);
+        serde_json::json!({ "path": p, "name": name })
+    });
     let state = serde_json::json!({
         "panel": panel, "locked": lock.is_locked(), "lockEnabled": lock.is_enabled(),
         "method": lock.method(), "minutes": lock.auto_lock_minutes(), "demo": options.is_demo,
@@ -1389,6 +2231,12 @@ fn render_shell(
         "accounts": accounts, "active": config.active_account_id, "error": error,
         "auxPanel": extra.panel, "vault": vault, "followers": followers,
         "manualRead": config.ghost_direct && config.manual_mark_read && !options.safe_mode && !options.is_demo,
+        "ghostActive": config.ghost_story || config.ghost_direct || config.ghost_live,
+        "darkTheme": config.theme != ThemePreset::InstagramLight,
+        "recentDownload": recent_dl,
+        "toast": extra.toast,
+        "profileSearch": extra.profile_search_results,
+        "profileSearchError": extra.profile_search_error,
         "closeToTray": config.close_to_tray, "startInTray": config.start_minimized_to_tray,
         "lang": if config.language == Language::En { "en" } else { "pt-BR" }
     });
