@@ -595,9 +595,16 @@ Promise.all([resolvePromise, mockWindow.__xhrReplayPromise]).then(([res]) => {
             "demo_html": demo_html,
         });
 
+        let mut script_file = tempfile::Builder::new()
+            .suffix(".js")
+            .tempfile()
+            .expect("failed to create temp node harness file");
+        script_file
+            .write_all(harness.as_bytes())
+            .expect("failed to write node harness");
+
         let mut child = Command::new("node")
-            .arg("-e")
-            .arg(harness)
+            .arg(script_file.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1484,9 +1491,16 @@ function resetRun() {
             "js_end": compiled.js_end,
         });
 
+        let mut script_file = tempfile::Builder::new()
+            .suffix(".js")
+            .tempfile()
+            .expect("failed to create temp node harness file");
+        script_file
+            .write_all(harness.as_bytes())
+            .expect("failed to write node harness");
+
         let mut child = Command::new("node")
-            .arg("-e")
-            .arg(harness)
+            .arg(script_file.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
