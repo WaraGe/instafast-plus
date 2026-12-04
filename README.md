@@ -6,12 +6,15 @@
 
 InstaFast Plus is a Rust desktop client for Instagram with per-account browser sessions and an encrypted SQLCipher vault.
 
+<p align="center">
+  <img src="assets/screenshot-home.jpg" alt="InstaFast Plus Home" width="860" />
+</p>
 
 ## Platform support
 
 | Platform | WebView | Vault key | Distribution |
 | --- | --- | --- | --- |
-| Linux x86_64 (Wayland and X11) | WebKitGTK 6.0 | Secret Service | tar.gz, AUR |
+| Linux x86_64 (Wayland and X11) | WebKitGTK 6.0 | Secret Service | tar.gz, AppImage, AUR |
 | Windows x86_64 | WebView2 | Credential Manager | ZIP containing the executable |
 | macOS 14+ (Apple Silicon and Intel) | WKWebView | Keychain | ZIP containing the app bundle |
 
