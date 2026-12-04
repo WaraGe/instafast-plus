@@ -1,0 +1,52 @@
+# Maintainer: Lucas Apolinário <355584690+lucasapolinarioo@users.noreply.github.com>
+pkgname=instafast-plus
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Native Linux desktop Instagram client in Rust (GTK4, WebKitGTK 6.0, SQLCipher)"
+arch=('x86_64')
+url="https://github.com/lucasapolinarioo/instafast-plus"
+license=('MIT')
+depends=(
+  'gtk4'
+  'webkitgtk-6.0'
+  'libsoup3'
+  'gst-plugins-base'
+  'gst-plugins-good'
+  'gst-plugins-bad'
+  'gst-libav'
+)
+makedepends=(
+  'cargo'
+  'pkgconf'
+)
+optdepends=(
+  'ffmpeg: mux audio into downloaded Stories with music'
+  'fprintd: fingerprint unlock for App Lock'
+  'polkit: fallback desktop auth for App Lock'
+)
+provides=('instafast-plus')
+conflicts=('instafast-plus-bin')
+source=("${pkgname}-${pkgver}.tar.gz::https://github.com/lucasapolinarioo/instafast-plus/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+package() {
+  cd "${srcdir}/${pkgname}-${pkgver}"
+  install -Dm755 "target/release/instafast-plus" "${pkgdir}/usr/bin/instafast-plus"
+  install -Dm644 "assets/rocks.instafast.InstaFastPlus.desktop" "${pkgdir}/usr/share/applications/rocks.instafast.InstaFastPlus.desktop"
+  install -Dm644 "assets/rocks.instafast.InstaFastPlus.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/rocks.instafast.InstaFastPlus.svg"
+  install -Dm644 "assets/icon-512.png" "${pkgdir}/usr/share/icons/hicolor/512x512/apps/rocks.instafast.InstaFastPlus.png"
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

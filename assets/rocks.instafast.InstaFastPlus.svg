@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="ifp-bg" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1E1B4B"/>
+      <stop offset="38%" stop-color="#7C3AED"/>
+      <stop offset="74%" stop-color="#E11D48"/>
+      <stop offset="100%" stop-color="#FB923C"/>
+    </linearGradient>
+    <linearGradient id="ifp-bolt" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FCE7F3"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#ifp-bg)"/>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2"/>
+  <path d="M70 22 L34 69 H59 L52 106 L92 56 H67 Z" fill="url(#ifp-bolt)" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+  <g stroke="#FFFFFF" stroke-width="7" stroke-linecap="round">
+    <line x1="94" y1="26" x2="94" y2="44"/>
+    <line x1="85" y1="35" x2="103" y2="35"/>
+  </g>
+</svg>

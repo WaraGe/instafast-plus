@@ -1,0 +1,35 @@
+# Maintainer: Lucas Apolinário <355584690+lucasapolinarioo@users.noreply.github.com>
+pkgname=instafast-plus-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Native Linux desktop Instagram client in Rust (GTK4, WebKitGTK 6.0, SQLCipher)"
+arch=('x86_64')
+url="https://github.com/lucasapolinarioo/instafast-plus"
+license=('MIT')
+depends=(
+  'gtk4'
+  'webkitgtk-6.0'
+  'libsoup3'
+  'gst-plugins-base'
+  'gst-plugins-good'
+  'gst-plugins-bad'
+  'gst-libav'
+)
+optdepends=(
+  'ffmpeg: mux audio into downloaded Stories with music'
+  'fprintd: fingerprint unlock for App Lock'
+  'polkit: fallback desktop auth for App Lock'
+)
+provides=('instafast-plus')
+conflicts=('instafast-plus')
+source=("https://github.com/lucasapolinarioo/instafast-plus/releases/download/v${pkgver}/instafast-plus-v${pkgver}-linux-x86_64.tar.gz")
+sha256sums=('01a351aeb1ceff48f8ac84d1ab850dfcead4e0d2e5cd899dba39ffa83a9f1f1a')
+
+package() {
+  cd "${srcdir}/instafast-plus-v${pkgver}-linux-x86_64"
+  install -Dm755 "instafast-plus" "${pkgdir}/usr/bin/instafast-plus"
+  install -Dm644 "rocks.instafast.InstaFastPlus.desktop" "${pkgdir}/usr/share/applications/rocks.instafast.InstaFastPlus.desktop"
+  install -Dm644 "rocks.instafast.InstaFastPlus.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/rocks.instafast.InstaFastPlus.svg"
+  install -Dm644 "icon-512.png" "${pkgdir}/usr/share/icons/hicolor/512x512/apps/rocks.instafast.InstaFastPlus.png"
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

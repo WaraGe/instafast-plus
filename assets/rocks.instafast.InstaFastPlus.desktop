@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=InstaFast Plus
+Comment=Native Linux desktop Instagram client
+Exec=instafast-plus %U
+Icon=rocks.instafast.InstaFastPlus
+Terminal=false
+Categories=Network;InstantMessaging;
+StartupNotify=true
+StartupWMClass=rocks.instafast.InstaFastPlus

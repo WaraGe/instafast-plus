@@ -1,0 +1,23 @@
+pkgbase = instafast-plus-bin
+	pkgdesc = Native Linux desktop Instagram client in Rust (GTK4, WebKitGTK 6.0, SQLCipher)
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://github.com/lucasapolinarioo/instafast-plus
+	arch = x86_64
+	license = MIT
+	depends = gtk4
+	depends = webkitgtk-6.0
+	depends = libsoup3
+	depends = gst-plugins-base
+	depends = gst-plugins-good
+	depends = gst-plugins-bad
+	depends = gst-libav
+	optdepends = ffmpeg: mux audio into downloaded Stories with music
+	optdepends = fprintd: fingerprint unlock for App Lock
+	optdepends = polkit: fallback desktop auth for App Lock
+	provides = instafast-plus
+	conflicts = instafast-plus
+	source = https://github.com/lucasapolinarioo/instafast-plus/releases/download/v0.1.0/instafast-plus-v0.1.0-linux-x86_64.tar.gz
+	sha256sums = 01a351aeb1ceff48f8ac84d1ab850dfcead4e0d2e5cd899dba39ffa83a9f1f1a
+
+pkgname = instafast-plus-bin
