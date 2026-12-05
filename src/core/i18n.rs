@@ -18,14 +18,6 @@ pub fn detect_system_language() -> Language {
         }
     }
     Language::Ko
-    #[test]
-    fn korean_locale_is_detected_and_translated() {
-        assert_eq!(detect_language_from_tag("ko-KR"), Language::Ko);
-        assert_eq!(t(Language::Ko, "nav.feed"), "피드");
-        assert_eq!(t(Language::Ko, "cat.privacy"), "개인정보 보호 및 고스트 모드");
-        assert_eq!(t(Language::Ko, "js.download"), "다운로드");
-    }
-
 }
 
 /// Maps a POSIX or BCP-47 locale tag (e.g. `"pt_BR.UTF-8"`, `"en-US"`) to a
@@ -797,5 +789,13 @@ mod tests {
             let ko = t_opt(Language::Ko, key).unwrap_or_else(|| panic!("missing Korean: {key}"));
             assert!(!ko.trim().is_empty(), "empty Korean for {key}");
         }
+    }
+
+    #[test]
+    fn korean_locale_is_detected_and_translated() {
+        assert_eq!(detect_language_from_tag("ko-KR"), Language::Ko);
+        assert_eq!(t(Language::Ko, "nav.feed"), "피드");
+        assert_eq!(t(Language::Ko, "cat.privacy"), "개인정보 보호 및 고스트 모드");
+        assert_eq!(t(Language::Ko, "js.download"), "다운로드");
     }
 }
