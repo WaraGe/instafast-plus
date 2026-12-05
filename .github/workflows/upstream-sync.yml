@@ -1,0 +1,83 @@
+name: Sync upstream, build Korean Windows ZIP, and publish release
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: upstream-sync-korean
+  cancel-in-progress: false
+
+jobs:
+  sync-build-release:
+    runs-on: windows-2025
+    steps:
+      - name: Checkout Korean localization branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/korean-localization
+          fetch-depth: 0
+
+      - name: Check and merge upstream updates
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/lucasapolinarioo/instafast-plus.git
+          git fetch upstream main
+          before="$(git rev-parse HEAD)"
+          # Preserve existing Korean edits. If upstream changes overlap them,
+          # stop here rather than silently overwriting the translation.
+          git merge --no-edit upstream/main
+          after="$(git rev-parse HEAD)"
+          if [ "$before" = "$after" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Upstream is already up to date."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git push origin HEAD:refs/heads/feature/korean-localization
+            echo "Merged upstream changes and pushed the Korean branch."
+          fi
+
+      - name: Run tests
+        if: steps.sync.outputs.changed == 'true'
+        run: cargo test --locked
+
+      - name: Build Windows release binary
+        if: steps.sync.outputs.changed == 'true'
+        run: cargo build --release --locked
+
+      - name: Package one ZIP (no nested archive)
+        if: steps.sync.outputs.changed == 'true'
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
+          $name = "InstaFast-Plus-$version-Korean-Windows-x64"
+          New-Item -Path "dist/$name" -ItemType Directory -Force | Out-Null
+          Copy-Item target/release/instafast-plus.exe, README.md, LICENSE "dist/$name/"
+          Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip" -Force
+          if (-not (Test-Path "dist/$name.zip")) { throw "ZIP package was not created." }
+          Write-Host "Release asset: dist/$name.zip"
+
+      - name: Publish GitHub Release
+        if: steps.sync.outputs.changed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: upstream-ko-build-${{ github.run_number }}
+          name: InstaFast Plus Korean Windows build (upstream sync #${{ github.run_number }})
+          body: |
+            Automatically synced from lucasapolinarioo/instafast-plus.
+            Existing Korean translations are retained; no paid translation API is used.
+            Windows x64 release. The single ZIP contains the executable and documentation directly.
+          files: dist/*.zip
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
