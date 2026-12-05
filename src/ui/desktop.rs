@@ -1087,7 +1087,10 @@ fn apply_action(
         Action::SaveMedia
         | Action::ConvertAudio
         | Action::MuxAudio
-        | Action::CancelMedia { .. } => (),
+        | Action::CancelMedia { .. }
+        | Action::SetLanguage { .. }
+        | Action::InstallUpdate
+        | Action::DismissUpdate => (),
         Action::SaveChatSecret {
             current,
             secret,
