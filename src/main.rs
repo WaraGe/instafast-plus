@@ -1,3 +1,5 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
 //! CLI, single-instance handoff, vault initialization, and platform UI startup.
 
 use clap::Parser;
@@ -9,8 +11,6 @@ use instafast_plus::core::crypto::load_or_create_vault_key;
 use instafast_plus::core::instance::{self, AcquireOutcome, InstanceCommand};
 use instafast_plus::core::paths::AppPaths;
 use instafast_plus::ui::LaunchOptions;
-#[cfg(target_os = "linux")]
-use instafast_plus::ui::window::build_window;
 use instafast_plus::vault::{DownloadProgress, VaultConfig, VaultService};
 #[cfg(target_os = "linux")]
 use std::cell::RefCell;
@@ -95,11 +95,7 @@ fn launch() -> anyhow::Result<()> {
 
     // Diretório temporário isolado para `--demo` ou os diretórios da plataforma.
     let _demo_tempdir = if cli.demo {
-        Some(
-            tempfile::Builder::new()
-                .prefix("instafast-demo-")
-                .tempdir()?,
-        )
+        Some(tempfile::Builder::new().prefix("instafast-demo-").tempdir()?)
     } else {
         None
     };
@@ -114,20 +110,14 @@ fn launch() -> anyhow::Result<()> {
     let instance_guard = if cli.demo {
         None
     } else {
-        let initial_cmd = cli
-            .url
-            .as_ref()
-            .map(|u| InstanceCommand::Open(u.clone()))
-            .unwrap_or(InstanceCommand::Show);
+        let initial_cmd = cli.url.as_ref().map(|u| InstanceCommand::Open(u.clone())).unwrap_or(InstanceCommand::Show);
         match instance::acquire(&paths, &initial_cmd) {
             AcquireOutcome::Primary(guard) => Some(guard),
             AcquireOutcome::Delegated => {
                 log::info!("ativação delegada para a instância já aberta do InstaFast Plus");
                 return Ok(());
             }
-            AcquireOutcome::Failed(err) => {
-                anyhow::bail!("não foi possível garantir instância única: {err}");
-            }
+            AcquireOutcome::Failed(err) => anyhow::bail!("não foi possível garantir instância única: {err}"),
         }
     };
 
@@ -248,30 +238,22 @@ fn apply_nvidia_wayland_guards() {
     if is_wayland && is_nvidia {
         if std::env::var_os("GSK_RENDERER").is_none() {
             // SAFETY: called once at process startup before any threads or GTK/WebKit init.
-            unsafe {
-                std::env::set_var("GSK_RENDERER", "gl");
-            }
+            unsafe { std::env::set_var("GSK_RENDERER", "gl"); }
             applied.push("GSK_RENDERER=gl");
         }
         if std::env::var_os("WEBKIT_GST_DMABUF_SINK_DISABLED").is_none() {
             // SAFETY: called once at process startup before any threads or GTK/WebKit init.
-            unsafe {
-                std::env::set_var("WEBKIT_GST_DMABUF_SINK_DISABLED", "1");
-            }
+            unsafe { std::env::set_var("WEBKIT_GST_DMABUF_SINK_DISABLED", "1"); }
             applied.push("WEBKIT_GST_DMABUF_SINK_DISABLED=1");
         }
         if std::env::var_os("WEBKIT_GST_DISABLE_GL_SINK").is_none() {
             // SAFETY: called once at process startup before any threads or GTK/WebKit init.
-            unsafe {
-                std::env::set_var("WEBKIT_GST_DISABLE_GL_SINK", "1");
-            }
+            unsafe { std::env::set_var("WEBKIT_GST_DISABLE_GL_SINK", "1"); }
             applied.push("WEBKIT_GST_DISABLE_GL_SINK=1");
         }
         if std::env::var_os("WEBKIT_SKIA_GPU_PAINTING_THREADS").is_none() {
             // SAFETY: called once at process startup before any threads or GTK/WebKit init.
-            unsafe {
-                std::env::set_var("WEBKIT_SKIA_GPU_PAINTING_THREADS", "4");
-            }
+            unsafe { std::env::set_var("WEBKIT_SKIA_GPU_PAINTING_THREADS", "4"); }
             applied.push("WEBKIT_SKIA_GPU_PAINTING_THREADS=4");
         }
     }
