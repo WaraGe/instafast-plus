@@ -1616,7 +1616,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         user.profile_pic_url_hd ||
         user.profile_pic_url ||
         null;
-      if (hd) hdAvatarCache.set(clean, hd);
+      if (hd) {{
+        hdAvatarCache.set(clean, hd);
+        while (hdAvatarCache.size > 300) {{
+          hdAvatarCache.delete(hdAvatarCache.keys().next().value);
+        }}
+      }}
       return hd;
     }} catch (_) {{
       return null;
@@ -3874,6 +3879,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       if (f.type.indexOf("video/") === 0 || f.type.indexOf("image/") === 0) {{
         try {{
           const objUrl = URL.createObjectURL(f);
+          // Object URLs pin the full Blob bytes (pasted/dropped media can be
+          // hundreds of MB) for the lifetime of the document. Revoke 200s after
+          // capture — 20s past the 180s recent-outgoing-media lookup window.
+          setTimeout(function () {{
+            try {{ URL.revokeObjectURL(objUrl); }} catch (_) {{}}
+          }}, 200000);
           if (typeof bridge.recordOutgoingMedia === "function") {{
             bridge.recordOutgoingMedia(tid, objUrl, f.type.indexOf("video/") === 0 ? "video" : "image");
           }}
@@ -4350,7 +4361,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         if (audioUrl && /^https?:\/\//i.test(audioUrl)) {{
           const aud = document.createElement("audio");
           aud.src = audioUrl;
-          aud.preload = "auto";
+          aud.preload = "none";
           aud.muted = false;
           aud.volume = 1;
           aud.style.display = "none";
@@ -4634,7 +4645,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     const now = Date.now();
     for (let i = recentRemovedRows.length - 1; i >= 0; i--) {{
       const entry = recentRemovedRows[i];
-      if (!entry || now - entry.ts > 2500) continue;
+      if (!entry || now - entry.ts > 2500) {{
+        // Evict stale entries: they pin detached message subtrees (with decoded
+        // media) for the rest of the session if left in place.
+        recentRemovedRows.splice(i, 1);
+        continue;
+      }}
       if (!entry.parent || !document.contains(entry.parent)) continue;
       recentRemovedRows.splice(i, 1);
       inPlacePreservedIds.add(mid);
@@ -5012,6 +5028,9 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     const last = ssrRefreshCooldown.get(threadId) || 0;
     if (now - last >= 10000) {{
       ssrRefreshCooldown.set(threadId, now);
+      while (ssrRefreshCooldown.size > 200) {{
+        ssrRefreshCooldown.delete(ssrRefreshCooldown.keys().next().value);
+      }}
       try {{
         const resp = await fetch("/direct/t/" + encodeURIComponent(threadId) + "/", {{
           credentials: "include"
@@ -5714,6 +5733,9 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       if (!text) return;
       const reqId = "tr_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
       pendingTranslations.set(reqId, container);
+      // Fallback cleanup so a dropped translation result can never pin the
+      // message DOM subtree forever.
+      setTimeout(function () {{ pendingTranslations.delete(reqId); }}, 30000);
       setButtonIconLabel(btn, "translate", "Traduzindo...");
       bridge.send({{
         type: "translate_request",
@@ -6763,6 +6785,9 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             const rec = lastAntiDeleteRecord;
             const mid = String(rec.message_id || "");
             if (mid && !inPlacePreservedIds.has(mid)) {{
+              if (inPlacePreservedIds.size > 1000) {{
+                inPlacePreservedIds.clear();
+              }}
               inPlacePreservedIds.add(mid);
               const preservedEl = buildPreservedBubbleElement(rec);
               try {{
@@ -6800,11 +6825,11 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
   if (document.body) {{
     runPass();
-    observer.observe(document.body, {{ childList: true, subtree: true, characterData: true }});
+    observer.observe(document.body, {{ childList: true, subtree: true }});
   }} else {{
     document.addEventListener("DOMContentLoaded", function () {{
       runPass();
-      observer.observe(document.body, {{ childList: true, subtree: true, characterData: true }});
+      observer.observe(document.body, {{ childList: true, subtree: true }});
     }});
   }}
 }})();

@@ -48,7 +48,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const SHELL_BASE_CSS: &str = r#"
 .if-rail-brand-btn {
@@ -886,8 +886,19 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
         let toast_fn = show_toast.clone();
         let dl_toast_fn = show_download_toast.clone();
         glib::MainContext::default().spawn_local(async move {
+            // Rebuilding the downloads drawer is expensive (SQL query + full widget
+            // rebuild); during active downloads progress ticks arrive many times per
+            // second, so coalesce InProgress refreshes and always refresh on terminal
+            // status changes. Keeps the GTK main loop responsive (WebKit's IPC
+            // watchdog aborts the web process when the UI thread stalls >10s).
+            let mut last_refresh = Instant::now().checked_sub(Duration::from_secs(10))
+                .unwrap_or_else(Instant::now);
             while let Ok(prog) = download_progress_rx.recv().await {
-                dl_drawer.refresh();
+                let is_terminal = !matches!(prog.status, DownloadStatus::InProgress);
+                if is_terminal || last_refresh.elapsed() >= Duration::from_millis(500) {
+                    last_refresh = Instant::now();
+                    dl_drawer.refresh();
+                }
                 // ViewOnce archival owns its own toasts, notifications, and counters in ViewOnceCtx.
                 if prog.media_type == DownloadMediaType::ViewOnce {
                     continue;

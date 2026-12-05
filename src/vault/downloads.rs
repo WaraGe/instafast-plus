@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use futures_util::StreamExt;
@@ -1284,6 +1284,14 @@ impl DownloadManager {
         let mut file = tokio::fs::File::create(dest).await?;
         let mut stream = resp.bytes_stream();
         let mut done: u64 = 0;
+        // Throttle per-chunk progress events: without this, every 8-64 KB network
+        // chunk fans out into a UI refresh (SQL query + full widget rebuild on the
+        // GTK main thread), stalling the loop long enough for WebKit's IPC watchdog
+        // (`crashAfter10Seconds`) to abort the web process. See PR discussion.
+        const PROGRESS_MIN_INTERVAL: Duration = Duration::from_millis(300);
+        const PROGRESS_MIN_DELTA: u64 = 1024 * 1024;
+        let mut last_emit_at = Instant::now();
+        let mut last_emit_done: u64 = 0;
 
         while let Some(chunk_res) = stream.next().await {
             if token.is_cancelled() {
@@ -1299,15 +1307,21 @@ impl DownloadManager {
             }
             file.write_all(&chunk).await?;
 
-            self.emit_progress(DownloadProgress {
-                id,
-                media_type,
-                status: DownloadStatus::InProgress,
-                bytes_done: done,
-                bytes_total: total.max(done),
-                local_path: dest.to_string_lossy().to_string(),
-                error: None,
-            });
+            if last_emit_at.elapsed() >= PROGRESS_MIN_INTERVAL
+                || done.saturating_sub(last_emit_done) >= PROGRESS_MIN_DELTA
+            {
+                last_emit_at = Instant::now();
+                last_emit_done = done;
+                self.emit_progress(DownloadProgress {
+                    id,
+                    media_type,
+                    status: DownloadStatus::InProgress,
+                    bytes_done: done,
+                    bytes_total: total.max(done),
+                    local_path: dest.to_string_lossy().to_string(),
+                    error: None,
+                });
+            }
         }
         file.flush().await?;
         Ok((done, total.max(done), content_type))
