@@ -28,12 +28,12 @@ pub const BUILTIN_THEME_IDS: &[&str] = &[
     "custom",
 ];
 
-/// Supported UI languages (PT-BR default + EN).
+/// Supported UI languages (EN default + PT-BR).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
-    #[default]
     PtBr,
+    #[default]
     En,
 }
 
@@ -160,7 +160,7 @@ impl AccountProfile {
     pub fn default_primary() -> Self {
         Self {
             id: "primary".to_owned(),
-            display_name: "Principal".to_owned(),
+            display_name: "Primary".to_owned(),
             username_hint: String::new(),
             avatar_color: "#E1306C".to_owned(),
             proxy: ProxyConfig::default(),
@@ -359,7 +359,7 @@ impl Default for AppConfig {
         Self {
             // General & Accounts
             version: CONFIG_VERSION,
-            language: Language::PtBr,
+            language: Language::En,
             active_account_id: "primary".to_owned(),
             accounts: vec![AccountProfile::default_primary()],
             window_width: 1280,
@@ -464,7 +464,7 @@ impl Default for AppConfig {
             translate_comments: true,
             translate_posts: true,
             translate_direct: true,
-            translate_target_lang: "pt".to_owned(),
+            translate_target_lang: "en".to_owned(),
             clickable_comment_links: true,
             open_links_external: true,
             forward_messages_enabled: true,

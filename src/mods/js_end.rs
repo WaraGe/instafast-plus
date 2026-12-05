@@ -144,6 +144,11 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     return bridge.getConfig() || FALLBACK_CONFIG;
   }}
 
+  function tr(en, pt) {{
+    const c = cfg();
+    return c && (c.language === "pt_br" || c.language === "pt-BR") ? pt : en;
+  }}
+
   function showToast(message) {{
     let el = document.getElementById("if-toast-banner");
     if (!el) {{
@@ -304,7 +309,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       const dl = document.createElement("button");
       dl.type = "button";
       dl.className = "if-dl-btn if-dl-btn-primary";
-      setButtonIconLabel(dl, "download", "Baixar em resolução máxima");
+      setButtonIconLabel(dl, "download", tr("Download max resolution", "Baixar em resolução máxima"));
       dl.addEventListener("click", function () {{
         const dlMediaType =
           mediaType === "view_once"
@@ -955,7 +960,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     const curBtn = document.createElement("button");
     curBtn.type = "button";
     curBtn.className = "if-dl-popover-item";
-    setButtonIconLabel(curBtn, "download", "Baixar mídia atual");
+    setButtonIconLabel(curBtn, "download", tr("Download current media", "Baixar mídia atual"));
     curBtn.addEventListener("click", function (ev) {{
       ev.preventDefault();
       ev.stopPropagation();
@@ -967,7 +972,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     const allBtn = document.createElement("button");
     allBtn.type = "button";
     allBtn.className = "if-dl-popover-item";
-    setButtonIconLabel(allBtn, "download", "Baixar todas do carrossel");
+    setButtonIconLabel(allBtn, "download", tr("Download all in carousel", "Baixar todas do carrossel"));
     allBtn.addEventListener("click", function (ev) {{
       ev.preventDefault();
       ev.stopPropagation();
@@ -1017,7 +1022,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         triggerDownload({{ url: directSrc, mediaType: "feed_video", username: username }});
         return;
       }}
-      showToast("Resolvendo vídeo em alta resolução...");
+      showToast(tr("Resolving high-resolution video...", "Resolvendo vídeo em alta resolução..."));
       const resolved = await resolveShortcodeMedia(shortcode, false);
       if (resolved && resolved.videoUrl) {{
         triggerDownload({{
@@ -1052,7 +1057,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
   }}
 
   async function downloadAllCarouselFromArticle(article, shortcode, username) {{
-    showToast("Buscando todas as mídias do carrossel...");
+    showToast(tr("Fetching all carousel media...", "Buscando todas as mídias do carrossel..."));
     let items = [];
     let resolvedUser = username;
     if (shortcode) {{
@@ -1068,7 +1073,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       items = collectDomCarouselMedia(article);
     }}
     if (items.length === 0) {{
-      showToast("Não foi possível obter as mídias do carrossel");
+      showToast(tr("Could not fetch carousel media", "Não foi possível obter as mídias do carrossel"));
       return;
     }}
     for (let i = 0; i < items.length; i++) {{
@@ -1082,7 +1087,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         filenameHint: (shortcode || "carousel") + "_" + idx + ext
       }});
     }}
-    showToast("Baixando " + items.length + " mídia(s) do carrossel");
+    showToast(tr("Downloading " + items.length + " carousel item(s)", "Baixando " + items.length + " mídia(s) do carrossel"));
   }}
 
   async function handleLiveArticleDownload(article, anchorBtn) {{
@@ -1101,7 +1106,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
     const hasVideo = Boolean(article.querySelector("video"));
     if (hasVideo) {{
-      showToast("Resolvendo vídeo em alta resolução...");
+      showToast(tr("Resolving high-resolution video...", "Resolvendo vídeo em alta resolução..."));
       const resolved = await resolveShortcodeMedia(shortcode, false);
       if (resolved && resolved.videoUrl) {{
         triggerDownload({{
@@ -1118,7 +1123,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         triggerDownload({{ url: directSrc, mediaType: "feed_video", username: username }});
         return;
       }}
-      showToast("Não foi possível resolver a URL do vídeo");
+      showToast(tr("Could not resolve video URL", "Não foi possível resolver a URL do vídeo"));
       return;
     }}
 
@@ -1213,7 +1218,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
       const isCompact = el.classList.contains("if-direct-media") || el.classList.contains("if-audio-msg") ||
         mediaType === "direct_media" || mediaType === "audio_message";
-      const label = mediaType === "story_music" ? "Baixar Story + Música" : "Baixar";
+      const label = mediaType === "story_music" ? tr("Download Story + Music", "Baixar Story + Música") : tr("Download", "Baixar");
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = isCompact ? "if-ig-action-btn if-ig-action-btn-sm" : "if-ig-action-btn";
@@ -1284,8 +1289,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           const b1 = document.createElement("button");
           b1.type = "button";
           b1.className = "if-floating-icon-btn";
-          b1.title = "Baixar Story";
-          b1.setAttribute("aria-label", "Baixar Story");
+          b1.title = tr("Download Story", "Baixar Story");
+          b1.setAttribute("aria-label", tr("Download Story", "Baixar Story"));
           b1.innerHTML = IG_ICONS.download_md;
           b1.addEventListener("click", async function (ev) {{
             ev.stopPropagation();
@@ -1294,7 +1299,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             if (res && res.url) {{
               triggerDownload({{ url: res.url, mediaType: res.mediaType, audioUrl: res.audioUrl, username: res.username }});
             }} else {{
-              showToast("Não foi possível localizar a mídia deste Story");
+              showToast(tr("Could not find this Story's media", "Não foi possível localizar a mídia deste Story"));
             }}
           }});
           storyBar.appendChild(b1);
@@ -1303,17 +1308,17 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           const b2 = document.createElement("button");
           b2.type = "button";
           b2.className = "if-floating-icon-btn";
-          b2.title = "Baixar Story + Música";
-          b2.setAttribute("aria-label", "Baixar Story + Música");
+          b2.title = tr("Download Story + Music", "Baixar Story + Música");
+          b2.setAttribute("aria-label", tr("Download Story + Music", "Baixar Story + Música"));
           b2.innerHTML = IG_ICONS.download_music;
           b2.addEventListener("click", async function (ev) {{
             ev.stopPropagation();
-            showToast("Resolvendo Story + Música...");
+            showToast(tr("Resolving Story + Music...", "Resolvendo Story + Música..."));
             const res = await resolveActiveStoryMedia(true);
             if (res && res.url) {{
               triggerDownload({{ url: res.url, mediaType: res.mediaType, audioUrl: res.audioUrl, username: res.username }});
             }} else {{
-              showToast("Não foi possível localizar o áudio deste Story");
+              showToast(tr("Could not find this Story's audio", "Não foi possível localizar o áudio deste Story"));
             }}
           }});
           storyBar.appendChild(b2);
@@ -1335,12 +1340,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const rb = document.createElement("button");
         rb.type = "button";
         rb.className = "if-floating-icon-btn";
-        rb.title = "Baixar Reel";
-        rb.setAttribute("aria-label", "Baixar Reel");
+        rb.title = tr("Download Reel", "Baixar Reel");
+        rb.setAttribute("aria-label", tr("Download Reel", "Baixar Reel"));
         rb.innerHTML = IG_ICONS.download_md;
         rb.addEventListener("click", async function (ev) {{
           ev.stopPropagation();
-          showToast("Resolvendo Reel em alta resolução...");
+          showToast(tr("Resolving high-resolution Reel...", "Resolvendo Reel em alta resolução..."));
           const sc = extractShortcodeFromElement(document);
           const resolved = await resolveShortcodeMedia(sc);
           if (resolved && resolved.videoUrl) {{
@@ -1351,7 +1356,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
               filenameHint: sc ? (sc + ".mp4") : null
             }});
           }} else {{
-            showToast("Não foi possível resolver a URL deste Reel");
+            showToast(tr("Could not resolve this Reel's URL", "Não foi possível resolver a URL deste Reel"));
           }}
         }});
         reelBar.appendChild(rb);
@@ -1403,8 +1408,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       btn.className = isCompact ? "if-ig-action-btn if-ig-action-btn-sm" : "if-ig-action-btn";
       btn.setAttribute("data-if-injected", "direct-mark-read");
       btn.setAttribute("data-if-mark-read", "1");
-      btn.setAttribute("aria-label", "Marcar como lida");
-      btn.title = "Marcar como lida";
+      btn.setAttribute("aria-label", tr("Mark as read", "Marcar como lida"));
+      btn.title = tr("Mark as read", "Marcar como lida");
       btn.innerHTML = isCompact ? IG_ICONS.check_double_sm : IG_ICONS.check_double;
       btn.addEventListener("click", function (ev) {{
         ev.preventDefault();
@@ -1633,7 +1638,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     avatar.dataset.ifZoomBound = "1";
     hitTarget.style.cursor = "pointer";
     if (!hitTarget.getAttribute("title")) {{
-      hitTarget.setAttribute("title", "Clique rápido: Stories · Segurar: Foto em alta qualidade");
+      hitTarget.setAttribute("title", tr("Quick click: Stories · Hold: Full-resolution photo", "Clique rápido: Stories · Segurar: Foto em alta qualidade"));
     }}
 
     let pressTimer = null;
@@ -1717,7 +1722,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const badge = document.createElement("span");
         badge.className = "if-badge-follows";
         badge.setAttribute("data-if-injected", "follows-badge");
-        badge.textContent = followsBack ? "Segue você" : "Não segue de volta";
+        badge.textContent = followsBack ? tr("Follows you", "Segue você") : tr("Doesn't follow back", "Não segue de volta");
         nameEl.insertAdjacentElement("afterend", badge);
       }}
     }}
@@ -1743,7 +1748,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       btn.className = "if-inline-btn";
       btn.setAttribute("data-if-copy-username", "1");
       btn.setAttribute("data-if-injected", "copy-user");
-      setButtonIconLabel(btn, "copy", "Copiar @usuario");
+      setButtonIconLabel(btn, "copy", tr("Copy @username", "Copiar @usuario"));
       btn.addEventListener("click", function () {{
         const u = profileHeader.getAttribute("data-username") ||
           (profileHeader.querySelector("[data-if-username]") || {{}}).textContent || "";
@@ -1758,7 +1763,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       btn.className = "if-inline-btn";
       btn.setAttribute("data-if-copy-bio", "1");
       btn.setAttribute("data-if-injected", "copy-bio");
-      setButtonIconLabel(btn, "copy", "Copiar bio");
+      setButtonIconLabel(btn, "copy", tr("Copy bio", "Copiar bio"));
       btn.addEventListener("click", function () {{
         const bioEl = profileHeader.querySelector("[data-if-bio]");
         copyToClipboard("bio", bioEl ? bioEl.textContent : "");
@@ -1800,7 +1805,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const badge = document.createElement("span");
         badge.className = "if-badge-follows";
         badge.setAttribute("data-if-injected", "follows-badge");
-        badge.textContent = followsYou ? "Segue você" : "Não segue você";
+        badge.textContent = followsYou ? tr("Follows you", "Segue você") : tr("Not following you", "Não segue você");
         h2.insertAdjacentElement("afterend", badge);
       }}
     }}
@@ -1843,7 +1848,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const cb = document.createElement("button");
         cb.type = "button";
         cb.className = "if-inline-btn";
-        setButtonIconLabel(cb, "copy", "Copiar bio");
+        setButtonIconLabel(cb, "copy", tr("Copy bio", "Copiar bio"));
         cb.addEventListener("click", function () {{
           const bioSection = header.querySelector("section");
           copyToClipboard("bio", bioSection ? bioSection.textContent.trim() : "");
@@ -1943,7 +1948,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       followersSyncCancelled = true;
       bridge.send({{
         type: "followers_sync_progress",
-        message: "Cancelando sincronização...",
+        message: tr("Cancelling sync...", "Cancelando sincronização..."),
         finished: false,
         error: false
       }});
@@ -2011,7 +2016,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
     let syncFinishedEmitted = false;
     let syncFinalError = false;
-    let syncFinalMsg = "Sincronização finalizada.";
+    let syncFinalMsg = tr("Sync finished.", "Sincronização finalizada.");
 
     function emitSyncProgress(message, finished, error) {{
       if (finished) {{
@@ -2045,7 +2050,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       }}
 
       if (!userId) {{
-        const msg = "Faça login no Instagram primeiro.";
+        const msg = tr("Please log in to Instagram first.", "Faça login no Instagram primeiro.");
         emitSyncProgress(msg, true, true);
         showToast(msg);
         return;
@@ -2064,7 +2069,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         }});
         const infoParsed = await parseIgJsonResponse(infoResp);
         if (infoParsed.authRequired || infoParsed.status === 401 || infoParsed.status === 403) {{
-          const authMsg = "Sessão expirada. Faça login no Instagram novamente.";
+          const authMsg = tr("Session expired. Please log in to Instagram again.", "Sessão expirada. Faça login no Instagram novamente.");
           emitSyncProgress(authMsg, true, true);
           showToast(authMsg);
           return;
@@ -2189,7 +2194,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
                 ? Math.min(parsed.retryAfterSecs * 1000, getTiming("syncMaxRetryAfterMs", 60000))
                 : retryDelaysMs[attempt];
             emitSyncProgress(
-              "Aguardando limite do Instagram na sincronização (" + Math.max(1, Math.round(waitMs / 1000)) + "s)...",
+              tr("Waiting for Instagram sync rate limit (" + Math.max(1, Math.round(waitMs / 1000)) + "s)...", "Aguardando limite do Instagram na sincronização (" + Math.max(1, Math.round(waitMs / 1000)) + "s)..."),
               false,
               false
             );
@@ -2274,8 +2279,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
       if (followersSyncCancelled || followersRes.cancelled || followingRes.cancelled) {{
         persistPkCache(userId);
-        emitSyncProgress("Sincronização cancelada.", true, false);
-        showToast("Sincronização cancelada");
+        emitSyncProgress(tr("Sync cancelled.", "Sincronização cancelada."), true, false);
+        showToast(tr("Sync cancelled", "Sincronização cancelada"));
         return;
       }}
 
@@ -2285,7 +2290,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const failMsg =
           followersRes.error ||
           followingRes.error ||
-          "Sincronização incompleta; snapshot descartado para evitar dados incorretos.";
+          tr("Incomplete sync; snapshot discarded to avoid inaccurate data.", "Sincronização incompleta; snapshot descartado para evitar dados incorretos.");
         emitSyncProgress(failMsg, true, true);
         showToast(failMsg);
         return;
@@ -2305,7 +2310,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         complete: true
       }});
       const doneMsg =
-        "Seguidores sincronizados (" + followersRes.usernames.length + " / " + followingRes.usernames.length + ")";
+        tr("Followers synced (" + followersRes.usernames.length + " / " + followingRes.usernames.length + ")", "Seguidores sincronizados (" + followersRes.usernames.length + " / " + followingRes.usernames.length + ")");
       emitSyncProgress(doneMsg, true, false);
       showToast(doneMsg);
       enhanceProfileSection();
@@ -2371,7 +2376,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
   async function lookupUserPkForUnfollow(username, accountId) {{
     const key = String(username || "").trim().replace(/^@/, "").toLowerCase();
     if (!key) {{
-      return {{ pk: null, outcome: "not_found", error: "Nome de usuário vazio.", retryAfterSecs: null }};
+      return {{ pk: null, outcome: "not_found", error: tr("Empty username.", "Nome de usuário vazio."), retryAfterSecs: null }};
     }}
     ensurePkCacheScope(accountId);
     if (userPkCache.has(key)) {{
@@ -2379,7 +2384,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     }}
 
     let sawNotFoundOrCleanMiss = false;
-    let lastError = "Não foi possível localizar o ID de @" + key;
+    let lastError = tr("Could not find user ID for @" + key, "Não foi possível localizar o ID de @" + key);
 
     // 1. Primary: GET /api/v1/users/web_profile_info/?username=...
     try {{
@@ -2500,7 +2505,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       return {{
         pk: null,
         outcome: "not_found",
-        error: "Conta @" + key + " não encontrada ou desativada.",
+        error: tr("Account @" + key + " not found or deactivated.", "Conta @" + key + " não encontrada ou desativada."),
         retryAfterSecs: null
       }};
     }}
@@ -3029,7 +3034,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         state: "running",
         running: true,
         cooldownSecs: 0,
-        message: "Cooldown concluído; retomando lote..."
+        message: tr("Cooldown finished; resuming batch...", "Cooldown concluído; retomando lote...")
       }});
       return "done";
     }}
@@ -3051,7 +3056,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           emitProgress({{
             state: "running",
             running: true,
-            message: "Deixando de seguir (" + processed + "/" + total + ") · próximo em " + secsLeft + "s..."
+            message: tr("Unfollowing (" + processed + "/" + total + ") · next in " + secsLeft + "s...", "Deixando de seguir (" + processed + "/" + total + ") · próximo em " + secsLeft + "s...")
           }});
         }}
         const step = Math.min(250, left);
@@ -3067,7 +3072,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         state: "stopped",
         running: false,
         cooldownSecs: 0,
-        message: "Interrompido pelo usuário (" + processed + "/" + total + ")."
+        message: tr("Stopped by user (" + processed + "/" + total + ").", "Interrompido pelo usuário (" + processed + "/" + total + ").")
       }});
     }}
 
@@ -4418,9 +4423,9 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const img = document.createElement("img");
         img.className = "if-ad-media";
         img.src = mediaUrl;
-        img.alt = "Mídia apagada preservada";
+        img.alt = tr("Preserved deleted media", "Mídia apagada preservada");
         img.addEventListener("click", function () {{
-          openMediaLightbox(mediaUrl, "Mídia apagada (preservada)", false, "direct_media");
+          openMediaLightbox(mediaUrl, tr("Deleted media (preserved)", "Mídia apagada (preservada)"), false, "direct_media");
         }});
         bubble.appendChild(img);
       }}
@@ -4431,7 +4436,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
     const textSpan = document.createElement("span");
     textSpan.className = "if-ad-text";
-    textSpan.textContent = textVal || (mediaUrl ? "Mídia" : "Mensagem apagada");
+    textSpan.textContent = textVal || (mediaUrl ? tr("Media", "Mídia") : tr("Deleted message", "Mensagem apagada"));
     topRow.appendChild(textSpan);
 
     const hm = formatShortTimeHm(it.original_timestamp || it.deleted_at);
@@ -5091,7 +5096,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
   async function openOrDownloadDirectViewOnce(bubbleEl, downloadOnly, forceMobileFallback) {{
     const threadId = extractActiveDirectThreadId(bubbleEl);
     if (!threadId) {{
-      showToast("Abra a conversa do Direct para visualizar esta mídia.");
+      showToast(tr("Open the Direct thread to view this media.", "Abra a conversa do Direct para visualizar esta mídia."));
       return;
     }}
 
@@ -5116,9 +5121,9 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           allow_mobile_fallback: true,
           download_only: Boolean(downloadOnly)
         }});
-        showToast("Buscando mídia via API móvel...");
+        showToast(tr("Fetching media via mobile API...", "Buscando mídia via API móvel..."));
       }} else {{
-        showToast("API móvel disponível apenas no aplicativo desktop.");
+        showToast(tr("Mobile API is only available in the desktop app.", "API móvel disponível apenas no aplicativo desktop."));
       }}
       return;
     }}
@@ -5148,7 +5153,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         }}
       }}
       if (vaultItems.length === 0) {{
-        showToast("Verificando mídia temporária...");
+        showToast(tr("Checking temporary media...", "Verificando mídia temporária..."));
         allCached = await refreshThreadFromWebLayers(threadId);
         readyCached = allCached.filter(hasViewOnceSource);
         aliases = typeof bridge.getThreadAliases === "function" ? bridge.getThreadAliases(threadId) : aliases;
@@ -5239,7 +5244,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         download_only: Boolean(downloadOnly)
       }});
       if (downloadOnly) {{
-        showToast("Salvando mídia temporária no cofre...");
+        showToast(tr("Saving temporary media to Vault...", "Salvando mídia temporária no cofre..."));
       }}
       return;
     }}
@@ -5405,7 +5410,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const openBtn = document.createElement("button");
         openBtn.type = "button";
         openBtn.className = "if-dl-btn if-dl-btn-primary";
-        setButtonIconLabel(openBtn, "eye", "Abrir mídia");
+        setButtonIconLabel(openBtn, "eye", tr("Open media", "Abrir mídia"));
         openBtn.addEventListener("click", function (ev) {{
           ev.preventDefault();
           ev.stopPropagation();
@@ -5426,8 +5431,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         mobileBtn.type = "button";
         mobileBtn.className = "if-dl-btn";
         mobileBtn.setAttribute("data-if-vo-mobile", "1");
-        mobileBtn.title = "Buscar mídia temporária sob demanda pela API móvel (quando oculta na web)";
-        mobileBtn.textContent = "API móvel";
+        mobileBtn.title = tr("Fetch temporary media on demand via mobile API (when hidden on web)", "Buscar mídia temporária sob demanda pela API móvel (quando oculta na web)");
+        mobileBtn.textContent = tr("Mobile API", "API móvel");
         mobileBtn.addEventListener("click", function (ev) {{
           ev.preventDefault();
           ev.stopPropagation();
@@ -5736,7 +5741,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       // Fallback cleanup so a dropped translation result can never pin the
       // message DOM subtree forever.
       setTimeout(function () {{ pendingTranslations.delete(reqId); }}, 30000);
-      setButtonIconLabel(btn, "translate", "Traduzindo...");
+      setButtonIconLabel(btn, "translate", tr("Translating...", "Traduzindo..."));
       bridge.send({{
         type: "translate_request",
         request_id: reqId,
@@ -5761,7 +5766,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       box.className = "if-translation-box";
       container.appendChild(box);
     }}
-    box.textContent = res.error ? ("Erro na tradução: " + res.error) : res.translated_text;
+    box.textContent = res.error ? (tr("Translation error: ", "Erro na tradução: ") + res.error) : res.translated_text;
   }});
 
   function enhanceTextAndCommunication() {{
@@ -6156,7 +6161,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     if (location.pathname === "/" || location.pathname === "") {{
       window.scrollTo({{ top: 0, behavior: "smooth" }});
       if (!clickFirstFeedStory()) {{
-        showToast("Nenhum Story disponível no topo do Feed.");
+        showToast(tr("No Stories available at the top of the Feed.", "Nenhum Story disponível no topo do Feed."));
       }}
       return;
     }}
@@ -6458,7 +6463,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       request_id: reqId,
       query: rawQuery,
       profiles: [],
-      error: "Não foi possível consultar perfis no Instagram."
+      error: tr("Could not search Instagram profiles.", "Não foi possível consultar perfis no Instagram.")
     }});
   }}
 
@@ -6666,7 +6671,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
   bridge.onDownloadStatus(function (st) {{
     if (!st) return;
     if (st.status === "completed") {{
-      showToast("Download concluído!");
+      showToast(tr("Download complete!", "Download concluído!"));
     }} else if (st.status === "error") {{
       showToast("Erro no download: " + (st.error || ""));
     }}

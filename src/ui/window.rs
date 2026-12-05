@@ -655,6 +655,15 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
         lock_screen.show();
     }
 
+    if !is_demo {
+        setup_gtk_update_modal(
+            app,
+            &overlay,
+            config.clone(),
+            tokio_rt.clone(),
+        );
+    }
+
     window.set_child(Some(&overlay));
 
     // Global keyboard shortcuts (Ctrl+K = Command Palette, F12 = DevTools, Esc = Close Viewer/Drawer)
@@ -4231,6 +4240,186 @@ fn build_circular_avatar_texture(bytes: &[u8], size: u32) -> Option<gdk4::Textur
         stride,
     );
     Some(mem.upcast())
+}
+
+fn setup_gtk_update_modal(
+    app: &Application,
+    overlay: &Overlay,
+    config: Rc<RefCell<AppConfig>>,
+    tokio_rt: Arc<tokio::runtime::Runtime>,
+) {
+    let lang = config.borrow().language;
+    let backdrop = GtkBox::new(Orientation::Vertical, 0);
+    backdrop.add_css_class("if-modal-backdrop");
+    backdrop.set_hexpand(true);
+    backdrop.set_vexpand(true);
+    backdrop.set_halign(Align::Fill);
+    backdrop.set_valign(Align::Fill);
+    backdrop.set_visible(false);
+
+    let card = GtkBox::new(Orientation::Vertical, 12);
+    card.add_css_class("if-drawer");
+    card.set_width_request(440);
+    card.set_halign(Align::Center);
+    card.set_valign(Align::Center);
+    card.set_margin_top(24);
+    card.set_margin_bottom(24);
+
+    let title_lbl = Label::new(Some(i18n::tr(
+        lang,
+        "Atualização disponível",
+        "Update available",
+    )));
+    title_lbl.add_css_class("if-drawer-title");
+    title_lbl.set_halign(Align::Start);
+
+    let version_lbl = Label::new(None);
+    version_lbl.set_halign(Align::Start);
+
+    let notes_lbl = Label::new(None);
+    notes_lbl.set_halign(Align::Start);
+    notes_lbl.set_wrap(true);
+    notes_lbl.set_max_width_chars(56);
+    notes_lbl.add_css_class("if-muted-label");
+
+    let status_lbl = Label::new(None);
+    status_lbl.set_halign(Align::Start);
+    status_lbl.set_wrap(true);
+    status_lbl.set_visible(false);
+
+    let actions_row = GtkBox::new(Orientation::Horizontal, 8);
+    actions_row.set_halign(Align::End);
+    actions_row.set_margin_top(4);
+
+    let later_btn = Button::with_label(i18n::tr(lang, "Depois", "Later"));
+    let install_btn = Button::with_label(i18n::tr(
+        lang,
+        "Baixar e instalar",
+        "Download & Install",
+    ));
+    install_btn.add_css_class("suggested-action");
+
+    actions_row.append(&later_btn);
+    actions_row.append(&install_btn);
+
+    card.append(&title_lbl);
+    card.append(&version_lbl);
+    card.append(&notes_lbl);
+    card.append(&status_lbl);
+    card.append(&actions_row);
+    backdrop.append(&card);
+    overlay.add_overlay(&backdrop);
+
+    let current_info: Rc<RefCell<Option<crate::core::updater::UpdateInfo>>> =
+        Rc::new(RefCell::new(None));
+
+    {
+        let backdrop_c = backdrop.clone();
+        later_btn.connect_clicked(move |_| {
+            backdrop_c.set_visible(false);
+        });
+    }
+
+    {
+        let info_c = current_info.clone();
+        let cfg_c = config.clone();
+        let rt_c = tokio_rt.clone();
+        let app_c = app.clone();
+        let later_c = later_btn.clone();
+        let install_c = install_btn.clone();
+        let status_c = status_lbl.clone();
+
+        install_btn.connect_clicked(move |_| {
+            let Some(info) = info_c.borrow().clone() else {
+                return;
+            };
+            let cur_lang = cfg_c.borrow().language;
+            let proxy = active_account_proxy(&cfg_c.borrow());
+            later_c.set_sensitive(false);
+            install_c.set_sensitive(false);
+            status_c.set_text(i18n::tr(
+                cur_lang,
+                "Baixando e instalando atualização...",
+                "Downloading and installing update...",
+            ));
+            status_c.set_visible(true);
+
+            let (tx, rx) = async_channel::bounded::<Result<(), String>>(1);
+            let info_bg = info.clone();
+            rt_c.spawn(async move {
+                let res = crate::core::updater::download_and_install_update(
+                    &info_bg,
+                    proxy.as_ref(),
+                )
+                .await
+                .map_err(|e| e.to_string());
+                let _ = tx.send(res).await;
+            });
+
+            let app_done = app_c.clone();
+            let later_done = later_c.clone();
+            let install_done = install_c.clone();
+            let status_done = status_c.clone();
+            let html_url = info.html_url.clone();
+            glib::MainContext::default().spawn_local(async move {
+                if let Ok(res) = rx.recv().await {
+                    match res {
+                        Ok(()) => {
+                            app_done.quit();
+                        }
+                        Err(err) => {
+                            later_done.set_sensitive(true);
+                            install_done.set_sensitive(true);
+                            status_done.set_text(&format!(
+                                "{}: {err}",
+                                i18n::tr(cur_lang, "Falha ao atualizar", "Update failed")
+                            ));
+                            status_done.set_visible(true);
+                            let _ = open_external_url(&html_url);
+                        }
+                    }
+                }
+            });
+        });
+    }
+
+    let proxy = active_account_proxy(&config.borrow());
+    let (upd_tx, upd_rx) = async_channel::bounded::<Option<crate::core::updater::UpdateInfo>>(1);
+    tokio_rt.spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let res = crate::core::updater::check_latest_release(proxy.as_ref())
+            .await
+            .ok()
+            .flatten();
+        let _ = upd_tx.send(res).await;
+    });
+
+    let backdrop_show = backdrop;
+    let version_show = version_lbl;
+    let notes_show = notes_lbl;
+    let info_store = current_info;
+    let cfg_show = config;
+    glib::MainContext::default().spawn_local(async move {
+        if let Ok(Some(info)) = upd_rx.recv().await {
+            let cur_lang = cfg_show.borrow().language;
+            version_show.set_text(&format!(
+                "{} v{} → v{}",
+                i18n::tr(cur_lang, "Nova versão:", "New version:"),
+                info.current_version,
+                info.latest_version
+            ));
+            let preview: String = info
+                .release_notes
+                .lines()
+                .take(4)
+                .collect::<Vec<_>>()
+                .join("\n");
+            notes_show.set_text(&preview);
+            notes_show.set_visible(!preview.is_empty());
+            *info_store.borrow_mut() = Some(info);
+            backdrop_show.set_visible(true);
+        }
+    });
 }
 
 #[cfg(test)]

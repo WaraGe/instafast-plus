@@ -321,16 +321,13 @@ pub fn evaluate_block_verdict(
                     tr(lang, "Você foi bloqueado por", "You were blocked by")
                 ),
                 format!(
-                    "{}\n{} ({og_title}).{desc}",
-                    format!(
-                        "{} (HTTP {}).",
-                        tr(
-                            lang,
-                            "Sua conta: perfil indisponível",
-                            "Your account: profile unavailable"
-                        ),
-                        auth.status
+                    "{} (HTTP {}).\n{} ({og_title}).{desc}",
+                    tr(
+                        lang,
+                        "Sua conta: perfil indisponível",
+                        "Your account: profile unavailable"
                     ),
+                    auth.status,
                     tr(
                         lang,
                         "Consulta pública (anônima): perfil ATIVO",
@@ -350,16 +347,13 @@ pub fn evaluate_block_verdict(
                 )
             ),
             format!(
-                "{}\n{}",
-                format!(
-                    "{} (HTTP {}).",
-                    tr(
-                        lang,
-                        "Sua conta: não encontrado",
-                        "Your account: not found"
-                    ),
-                    auth.status
+                "{} (HTTP {}).\n{}",
+                tr(
+                    lang,
+                    "Sua conta: não encontrado",
+                    "Your account: not found"
                 ),
+                auth.status,
                 tr(
                     lang,
                     "Consulta pública (anônima): também não existe (conta desativada, removida, suspensa ou mudou de @).",
@@ -374,16 +368,13 @@ pub fn evaluate_block_verdict(
                 tr(lang, "Resultado inconclusivo para", "Inconclusive result for")
             ),
             format!(
-                "{}\n{} {reason}",
-                format!(
-                    "{} (HTTP {}).",
-                    tr(
-                        lang,
-                        "Sua conta: indisponível",
-                        "Your account: unavailable"
-                    ),
-                    auth.status
+                "{} (HTTP {}).\n{} {reason}",
+                tr(
+                    lang,
+                    "Sua conta: indisponível",
+                    "Your account: unavailable"
                 ),
+                auth.status,
                 tr(lang, "Consulta pública:", "Public lookup:")
             ),
             false,

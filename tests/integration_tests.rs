@@ -44,7 +44,7 @@ fn config_defaults_and_round_trip_cover_all_8_categories() {
     // Verify Instagram original color scheme is the default theme
     let mut cfg = AppConfig::default();
     assert_eq!(cfg.theme_id, "instagram_dark");
-    assert_eq!(cfg.language, Language::PtBr);
+    assert_eq!(cfg.language, Language::En);
     assert!(BUILTIN_THEME_IDS.contains(&"instagram_dark"));
     assert!(BUILTIN_THEME_IDS.contains(&"instagram_light"));
     assert!(BUILTIN_THEME_IDS.contains(&"amoled"));

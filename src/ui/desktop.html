@@ -456,11 +456,35 @@
       </section>
     </section>
 
+    <section id="update-modal" hidden>
+      <div class="if-card-head">
+        <h1 data-label="Atualização disponível|Update available"></h1>
+        <button type="button" class="if-btn" data-action="dismiss_update" data-label="Depois|Later"></button>
+      </div>
+      <p id="update-version" style="font-weight:600;"></p>
+      <p id="update-notes" style="color:var(--text-2);font-size:13px;white-space:pre-line;"></p>
+      <p id="update-status" style="color:var(--accent);font-size:13px;" hidden></p>
+      <p id="update-error" style="color:var(--danger);font-size:13px;" hidden></p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">
+        <button type="button" id="update-later-btn" class="if-btn" data-action="dismiss_update" data-label="Depois|Later"></button>
+        <button type="button" id="update-install-btn" class="if-btn primary" data-action="install_update" data-label="Baixar e instalar|Download & Install"></button>
+      </div>
+    </section>
+
     <div id="settings" hidden>
       <div class="if-card-head">
         <h1 data-label="Configurações|Settings"></h1>
         <button type="button" class="if-btn" data-action="done" data-label="Fechar|Close"></button>
       </div>
+      <section class="if-sec">
+        <h2 data-label="Idioma|Language"></h2>
+        <label><span data-label="Idioma da interface|Interface language"></span>
+          <select id="language-select">
+            <option value="en">English</option>
+            <option value="pt-BR">Português (Brasil)</option>
+          </select>
+        </label>
+      </section>
       <section id="privacy-section" class="if-sec">
         <h2 data-label="Modo fantasma e anúncios|Ghost Mode and ads"></h2>
         <p id="safe-mode" data-label="Modo seguro ativo. Reinicie sem --safe-mode para aplicar estes filtros.|Safe mode is active. Restart without --safe-mode to apply these filters." hidden></p>
@@ -602,6 +626,7 @@
     options: Object.fromEntries(Array.from(el('privacy').querySelectorAll('input')).map(input => [input.name, input.checked]))
   }));
   form('tray', 'tray_settings', data => ({ close_to_tray: !!data.close, start_minimized_to_tray: !!data.start }));
+  el('language-select').onchange = event => send('set_language', { language: event.target.value });
   el('disable').onclick = () => {
     const current = el('lock-settings').elements.current;
     send('disable_lock', { current: current.value });
@@ -618,9 +643,23 @@
     document.querySelectorAll('[data-tip]').forEach(node => {
       node.title = node.dataset.tip.split('|')[Number(english)];
     });
+    const showUpdate = !!state.updateModal && !state.locked;
     document.querySelector('main.if-overlay').hidden = !state.panel;
     el('unlock').hidden = !state.locked;
-    el('settings').hidden = !state.panel || state.locked || state.downloadsOpen || !!state.auxPanel;
+    el('update-modal').hidden = !showUpdate;
+    if (showUpdate) {
+      const u = state.updateModal;
+      el('update-version').textContent = (english ? 'New version: v' : 'Nova versão: v') + u.current + ' → v' + u.latest;
+      el('update-notes').textContent = (u.notes || '').split('\n').slice(0, 5).join('\n');
+      el('update-status').hidden = !u.installing;
+      el('update-status').textContent = english ? 'Downloading and installing update...' : 'Baixando e instalando atualização...';
+      el('update-error').hidden = !u.error;
+      el('update-error').textContent = u.error || '';
+      el('update-later-btn').disabled = !!u.installing;
+      el('update-install-btn').disabled = !!u.installing;
+    }
+    el('settings').hidden = !state.panel || state.locked || showUpdate || state.downloadsOpen || !!state.auxPanel;
+    el('language-select').value = state.lang;
     el('mark-read').hidden = !state.manualRead;
     el('demo-pill').hidden = !state.demo;
     el('ghost-btn').classList.toggle('ghost-on', !!state.ghostActive);
@@ -637,7 +676,7 @@
       el('recent-dl').hidden = true;
     }
     for (const name of ['vault', 'followers', 'palette', 'accounts']) {
-      el(name + '-panel').hidden = !state.panel || state.locked || state.auxPanel !== name;
+      el(name + '-panel').hidden = !state.panel || state.locked || showUpdate || state.auxPanel !== name;
     }
     if (state.vault) {
       el('cipher').textContent = state.vault.cipher ? 'SQLCipher ' + state.vault.cipher : 'SQLCipher';
@@ -714,7 +753,7 @@
       });
       el('palette-profile-results').replaceChildren(...hits);
     }
-    el('downloads-panel').hidden = !state.panel || state.locked || !state.downloadsOpen;
+    el('downloads-panel').hidden = !state.panel || state.locked || showUpdate || !state.downloadsOpen;
     el('safe-mode').hidden = !state.safeMode;
     el('chats').hidden = state.demo;
     if (state.downloadsOpen) {

@@ -72,6 +72,8 @@ enum DesktopEvent {
         detail: String,
         is_alert: bool,
     },
+    UpdateAvailable(crate::core::updater::UpdateInfo),
+    UpdateInstallResult(Result<(), String>),
 }
 
 #[derive(Default)]
@@ -92,6 +94,9 @@ struct DesktopFeatures {
     block_verdict: Option<(String, String, bool)>,
     profile_search_results: Vec<IgSearchProfile>,
     profile_search_error: Option<String>,
+    update_info: Option<crate::core::updater::UpdateInfo>,
+    update_installing: bool,
+    update_error: String,
 }
 
 #[derive(Clone, Copy, PartialEq, serde::Serialize, Deserialize)]
@@ -206,6 +211,11 @@ enum Action {
         close_to_tray: bool,
         start_minimized_to_tray: bool,
     },
+    SetLanguage {
+        language: String,
+    },
+    InstallUpdate,
+    DismissUpdate,
 }
 
 #[derive(Deserialize)]
@@ -309,6 +319,20 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                     tray = build_tray(proxy.clone())
                         .map_err(|err| log::warn!("tray: {err}"))
                         .ok();
+                    let upd_proxy = proxy.clone();
+                    let net_proxy = options
+                        .config
+                        .active_account()
+                        .map(|a| a.proxy.clone())
+                        .filter(|p| p.kind != ProxyKind::System);
+                    options.tokio_rt.spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        if let Ok(Some(info)) =
+                            crate::core::updater::check_latest_release(net_proxy.as_ref()).await
+                        {
+                            let _ = upd_proxy.send_event(DesktopEvent::UpdateAvailable(info));
+                        }
+                    });
                 }
                 let start_hidden =
                     options.config.start_minimized_to_tray && tray.is_some() && pending.is_none();
@@ -452,7 +476,12 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         extra.panel = None;
                         extra.downloads = false;
                         settings = false;
-                        extra.toast = "Sessão encerrada. Faça login novamente.".to_owned();
+                        extra.toast = crate::core::i18n::tr(
+                            options.config.language,
+                            "Sessão encerrada. Faça login novamente.",
+                            "Logged out. Please sign in again.",
+                        )
+                        .to_owned();
                         Ok(())
                     }
                     Action::ToggleTheme if !lock.is_locked() => {
@@ -485,15 +514,29 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                                 &extra.browser_nonce,
                                 &options.config,
                             );
-                            extra.toast = if enable {
-                                "Modo Fantasma ativado.".to_owned()
-                            } else {
-                                "Modo Fantasma desativado.".to_owned()
-                            };
+                            extra.toast = crate::core::i18n::tr(
+                                options.config.language,
+                                if enable {
+                                    "Modo Fantasma ativado."
+                                } else {
+                                    "Modo Fantasma desativado."
+                                },
+                                if enable {
+                                    "Ghost Mode enabled."
+                                } else {
+                                    "Ghost Mode disabled."
+                                },
+                            )
+                            .to_owned();
                         })
                     }
                     Action::SyncFollowers if !lock.is_locked() => {
-                        extra.followers_sync_status = "Sincronizando seguidores e seguindo...".to_owned();
+                        extra.followers_sync_status = crate::core::i18n::tr(
+                            options.config.language,
+                            "Sincronizando seguidores e seguindo...",
+                            "Syncing followers and following...",
+                        )
+                        .to_owned();
                         dispatch_to_browser(
                             browser.as_ref(),
                             &extra.browser_nonce,
@@ -502,7 +545,12 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         Ok(())
                     }
                     Action::CancelFollowersSync if !lock.is_locked() => {
-                        extra.followers_sync_status = "Sincronização cancelada.".to_owned();
+                        extra.followers_sync_status = crate::core::i18n::tr(
+                            options.config.language,
+                            "Sincronização cancelada.",
+                            "Sync cancelled.",
+                        )
+                        .to_owned();
                         dispatch_to_browser(
                             browser.as_ref(),
                             &extra.browser_nonce,
@@ -534,13 +582,30 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                                 .collect()
                         };
                         if targets.is_empty() {
-                            extra.unfollow_status = "Nenhuma conta não recíproca na fila.".to_owned();
+                            extra.unfollow_status = crate::core::i18n::tr(
+                                options.config.language,
+                                "Nenhuma conta não recíproca na fila.",
+                                "No non-reciprocal accounts in queue.",
+                            )
+                            .to_owned();
                         } else {
                             let names: Vec<String> =
                                 targets.iter().map(|t| t.username.clone()).collect();
                             extra.unfollow_running = true;
-                            extra.unfollow_status =
-                                format!("Iniciando unfollow de {} conta(s)...", targets.len());
+                            extra.unfollow_status = format!(
+                                "{} {} {}",
+                                crate::core::i18n::tr(
+                                    options.config.language,
+                                    "Iniciando unfollow de",
+                                    "Starting unfollow for",
+                                ),
+                                targets.len(),
+                                crate::core::i18n::tr(
+                                    options.config.language,
+                                    "conta(s)...",
+                                    "account(s)...",
+                                ),
+                            );
                             dispatch_to_browser(
                                 browser.as_ref(),
                                 &extra.browser_nonce,
@@ -601,8 +666,20 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                             .to_owned();
                         if !clean.is_empty() {
                             extra.block_verdict = Some((
-                                format!("Verificando @{clean}..."),
-                                "Executando consulta autenticada e verificação pública...".to_owned(),
+                                format!(
+                                    "{} @{clean}...",
+                                    crate::core::i18n::tr(
+                                        options.config.language,
+                                        "Verificando",
+                                        "Checking",
+                                    )
+                                ),
+                                crate::core::i18n::tr(
+                                    options.config.language,
+                                    "Executando consulta autenticada e verificação pública...",
+                                    "Running authenticated and public lookup...",
+                                )
+                                .to_owned(),
                                 false,
                             ));
                             dispatch_to_browser(
@@ -688,6 +765,53 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                                 &extra.browser_nonce,
                                 &RustCommand::OpenViewerProfile,
                             );
+                        }
+                        Ok(())
+                    }
+                    Action::SetLanguage { language } if !lock.is_locked() => {
+                        let mut next = options.config.clone();
+                        next.language = if language == "pt-BR" || language == "pt_br" {
+                            Language::PtBr
+                        } else {
+                            Language::En
+                        };
+                        store.save(&next).map_err(anyhow::Error::from).map(|()| {
+                            options.config = next;
+                            options.vault.set_notification_language(options.config.language);
+                            dispatch_browser_config(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &options.config,
+                            );
+                        })
+                    }
+                    Action::DismissUpdate if !lock.is_locked() => {
+                        extra.update_info = None;
+                        extra.update_installing = false;
+                        extra.update_error.clear();
+                        Ok(())
+                    }
+                    Action::InstallUpdate if !lock.is_locked() => {
+                        if let Some(info) = extra.update_info.clone()
+                            && !extra.update_installing
+                        {
+                            extra.update_installing = true;
+                            extra.update_error.clear();
+                            let net_proxy = options
+                                .config
+                                .active_account()
+                                .map(|a| a.proxy.clone())
+                                .filter(|p| p.kind != ProxyKind::System);
+                            let upd_proxy = proxy.clone();
+                            options.tokio_rt.spawn(async move {
+                                let res = crate::core::updater::download_and_install_update(
+                                    &info,
+                                    net_proxy.as_ref(),
+                                )
+                                .await
+                                .map_err(|e| e.to_string());
+                                let _ = upd_proxy.send_event(DesktopEvent::UpdateInstallResult(res));
+                            });
                         }
                         Ok(())
                     }
@@ -781,6 +905,28 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                 extra.block_verdict = Some((title, detail, is_alert));
                 refresh = true;
             }
+            Event::UserEvent(DesktopEvent::UpdateAvailable(info)) => {
+                extra.update_info = Some(info);
+                extra.update_installing = false;
+                extra.update_error.clear();
+                refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::UpdateInstallResult(res)) => {
+                extra.update_installing = false;
+                match res {
+                    Ok(()) => {
+                        save_geometry(&window, &mut options.config, &store);
+                        *flow = ControlFlow::Exit;
+                    }
+                    Err(err) => {
+                        extra.update_error = err;
+                        if let Some(info) = extra.update_info.as_ref() {
+                            let _ = open::that_detached(&info.html_url);
+                        }
+                        refresh = true;
+                    }
+                }
+            }
             Event::UserEvent(DesktopEvent::Js(js_event)) if !lock.is_locked() => {
                 handle_desktop_js_event(
                     js_event,
@@ -841,7 +987,8 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
             }
         }
         if refresh {
-            let panel = lock.is_locked() || settings || browser.is_none();
+            let panel =
+                lock.is_locked() || settings || browser.is_none() || extra.update_info.is_some();
             let (toolbar, content) = view_bounds(&window, panel);
             if let Some(view) = &browser {
                 report(view.set_visible(!panel));
@@ -1914,9 +2061,21 @@ fn handle_desktop_js_event(
                 ..Default::default()
             };
             if let Err(err) = options.vault.enqueue_download(req) {
-                extra.toast = format!("Erro ao baixar mídia: {err}");
+                extra.toast = format!(
+                    "{}: {err}",
+                    crate::core::i18n::tr(
+                        options.config.language,
+                        "Erro ao baixar mídia",
+                        "Failed to download media"
+                    )
+                );
             } else {
-                extra.toast = "Download iniciado...".to_owned();
+                extra.toast = crate::core::i18n::tr(
+                    options.config.language,
+                    "Download iniciado...",
+                    "Download started...",
+                )
+                .to_owned();
             }
         }
         JsEvent::AntiDeleteCapture {
@@ -2036,7 +2195,12 @@ fn handle_desktop_js_event(
         }
         JsEvent::CopyText { text, .. } => {
             let _ = copy_text_to_clipboard(&text);
-            extra.toast = "Copiado para a área de transferência.".to_owned();
+            extra.toast = crate::core::i18n::tr(
+                options.config.language,
+                "Copiado para a área de transferência.",
+                "Copied to clipboard.",
+            )
+            .to_owned();
         }
         JsEvent::RequestChatUnlock { thread_id, .. } => {
             extra.selected_chat = Some(thread_id);
@@ -2337,6 +2501,13 @@ fn render_shell(
         "toast": extra.toast,
         "profileSearch": extra.profile_search_results,
         "profileSearchError": extra.profile_search_error,
+        "updateModal": extra.update_info.as_ref().map(|u| serde_json::json!({
+            "current": u.current_version,
+            "latest": u.latest_version,
+            "notes": u.release_notes,
+            "installing": extra.update_installing,
+            "error": extra.update_error,
+        })),
         "closeToTray": config.close_to_tray, "startInTray": config.start_minimized_to_tray,
         "lang": if config.language == Language::En { "en" } else { "pt-BR" }
     });

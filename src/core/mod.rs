@@ -10,6 +10,7 @@ pub mod crypto;
 pub mod i18n;
 pub mod instance;
 pub mod paths;
+pub mod updater;
 pub mod url_cleaner;
 
 pub use accounts::{

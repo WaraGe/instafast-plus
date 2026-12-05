@@ -160,8 +160,13 @@ mod tests {
         assert!(html.contains("SlideMessageRavenImageContent"));
         assert!(html.contains("SlideMessageRavenVideoContent"));
         assert!(html.contains("simulateDgwRavenFrame"));
-        assert!(html.contains("Você recebeu uma foto. Use o app do Instagram para ver."));
-        assert!(html.contains("Você recebeu um vídeo. Abra no app do Instagram para ver."));
+        assert!(html.contains("You received a photo. Use the Instagram app to view."));
+        assert!(html.contains("You received a video. Open the Instagram app to view."));
+        let mut pt_cfg = cfg.clone();
+        pt_cfg.language = crate::core::config::Language::PtBr;
+        let pt_html = demo_sandbox::build_demo_html(&pt_cfg);
+        assert!(pt_html.contains("Você recebeu uma foto. Use o app do Instagram para ver."));
+        assert!(pt_html.contains("Você recebeu um vídeo. Abra no app do Instagram para ver."));
     }
 
     #[test]
