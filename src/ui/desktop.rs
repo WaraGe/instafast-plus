@@ -452,7 +452,7 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         extra.panel = None;
                         extra.downloads = false;
                         settings = false;
-                        extra.toast = "Sessão encerrada. Faça login novamente.".to_owned();
+                        extra.toast = "세션이 종료되었습니다. 다시 로그인하세요.".to_owned();
                         Ok(())
                     }
                     Action::ToggleTheme if !lock.is_locked() => {
@@ -486,14 +486,14 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                                 &options.config,
                             );
                             extra.toast = if enable {
-                                "Modo Fantasma ativado.".to_owned()
+                                "고스트 모드가 활성화되었습니다.".to_owned()
                             } else {
-                                "Modo Fantasma desativado.".to_owned()
+                                "고스트 모드가 비활성화되었습니다.".to_owned()
                             };
                         })
                     }
                     Action::SyncFollowers if !lock.is_locked() => {
-                        extra.followers_sync_status = "Sincronizando seguidores e seguindo...".to_owned();
+                        extra.followers_sync_status = "팔로워 및 팔로잉 목록 동기화 중...".to_owned();
                         dispatch_to_browser(
                             browser.as_ref(),
                             &extra.browser_nonce,
@@ -502,7 +502,7 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         Ok(())
                     }
                     Action::CancelFollowersSync if !lock.is_locked() => {
-                        extra.followers_sync_status = "Sincronização cancelada.".to_owned();
+                        extra.followers_sync_status = "동기화가 취소되었습니다.".to_owned();
                         dispatch_to_browser(
                             browser.as_ref(),
                             &extra.browser_nonce,
@@ -534,13 +534,13 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                                 .collect()
                         };
                         if targets.is_empty() {
-                            extra.unfollow_status = "Nenhuma conta não recíproca na fila.".to_owned();
+                            extra.unfollow_status = "대기열에 맞팔하지 않는 계정이 없습니다.".to_owned();
                         } else {
                             let names: Vec<String> =
                                 targets.iter().map(|t| t.username.clone()).collect();
                             extra.unfollow_running = true;
                             extra.unfollow_status =
-                                format!("Iniciando unfollow de {} conta(s)...", targets.len());
+                                format!("{}개 계정 언팔로우를 시작합니다...", targets.len());
                             dispatch_to_browser(
                                 browser.as_ref(),
                                 &extra.browser_nonce,
@@ -601,8 +601,8 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                             .to_owned();
                         if !clean.is_empty() {
                             extra.block_verdict = Some((
-                                format!("Verificando @{clean}..."),
-                                "Executando consulta autenticada e verificação pública...".to_owned(),
+                                format!("@{clean} 계정을 확인하는 중..."),
+                                "로그인된 계정 조회 및 공개 정보 확인 중...".to_owned(),
                                 false,
                             ));
                             dispatch_to_browser(
@@ -874,9 +874,9 @@ fn apply_action(
             match lock.try_unlock(&zeroize::Zeroizing::new(secret)) {
                 UnlockOutcome::Unlocked => (),
                 UnlockOutcome::LockedOut { remaining } => {
-                    bail!("Aguarde {} s.", remaining.as_secs() + 1)
+                    bail!("{}초 후 다시 시도하세요.", remaining.as_secs() + 1)
                 }
-                UnlockOutcome::WrongSecret { .. } => bail!("Credencial incorreta."),
+                UnlockOutcome::WrongSecret { .. } => bail!("인증 정보가 올바르지 않습니다."),
             }
         }
         return Ok(());
@@ -975,7 +975,7 @@ fn apply_action(
             *settings = true;
         }
         Action::OpenProfile { username } => {
-            *pending = Some(features::profile_url(&username).context("Nome de usuário inválido.")?);
+            *pending = Some(features::profile_url(&username).context("사용자 이름이 올바르지 않습니다.")?);
             extra.panel = None;
             *settings = false;
         }
@@ -1076,7 +1076,7 @@ fn apply_action(
             anyhow::ensure!(
                 lock.chat_lock_verifier().is_some()
                     || (config.locked_chats.is_empty() && config.hidden_chats.is_empty()),
-                "Defina uma credencial por conversa ou remova a proteção das conversas antes de desativar o App Lock."
+                "앱 잠금을 해제하기 전에 대화별 인증 정보를 설정하거나 대화 보호를 해제하세요."
             );
             let mut next_lock = lock.clone();
             let mut next = config.clone();
@@ -1252,7 +1252,7 @@ fn build_browser(
         return Ok(demo_builder.build_as_child(window)?);
     }
 
-    let account = config.active_account().context("Nenhum perfil de conta.")?;
+    let account = config.active_account().context("계정 프로필이 없습니다.")?;
     let mut context = wry::WebContext::new(Some(native_profile_dir(&options.paths, &account.id)));
     let script = format!(
         r#"(() => {{
@@ -1367,7 +1367,7 @@ fn build_browser(
                 notifier.notify_simple(
                     NotificationKind::DownloadComplete,
                     "InstaFast Plus",
-                    "Download concluído",
+                    "다운로드 완료",
                 );
             }
         })
@@ -1408,7 +1408,7 @@ fn build_browser(
 
     builder
         .build_as_child(window)
-        .context("Não foi possível abrir o Instagram na WebView nativa.")
+        .context("내장 WebView에서 Instagram을 열 수 없습니다.")
 }
 
 fn grant_read_receipt(
@@ -1422,17 +1422,17 @@ fn grant_read_receipt(
             && !options.is_demo
             && options.config.ghost_direct
             && options.config.manual_mark_read,
-        "Ative a confirmação manual de leitura no Modo Fantasma do Direct."
+        "다이렉트 고스트 모드에서 읽음 표시 수동 전송을 활성화하세요."
     );
     let page = browser
         .as_ref()
-        .context("Abra uma conversa no Direct.")?
+        .context("다이렉트에서 대화를 여세요.")?
         .url()?;
-    let thread = features::thread_id(&page).context("Abra uma conversa no Direct.")?;
+    let thread = features::thread_id(&page).context("다이렉트에서 대화를 여세요.")?;
     anyhow::ensure!(
         !(options.config.is_chat_locked(&thread) || options.config.is_chat_hidden(&thread))
             || extra.allowed_chat.as_deref() == Some(thread.as_str()),
-        "Desbloqueie a conversa primeiro."
+        "먼저 대화 잠금을 해제하세요."
     );
     extra.receipt = Some(features::ReceiptGrant {
         thread: thread.clone(),
@@ -1446,14 +1446,14 @@ fn grant_read_receipt(
 
 fn import_followers(options: &LaunchOptions) -> anyhow::Result<()> {
     let Some(followers_files) = rfd::FileDialog::new()
-        .set_title("Selecionar todos os arquivos de seguidores")
+        .set_title("팔로워 데이터 파일 모두 선택")
         .add_filter("JSON", &["json"])
         .pick_files()
     else {
         return Ok(());
     };
     let Some(following_file) = rfd::FileDialog::new()
-        .set_title("Selecionar arquivo de contas seguidas")
+        .set_title("팔로잉 데이터 파일 선택")
         .add_filter("JSON", &["json"])
         .pick_file()
     else {
@@ -1461,12 +1461,12 @@ fn import_followers(options: &LaunchOptions) -> anyhow::Result<()> {
     };
     anyhow::ensure!(
         !followers_files.is_empty() && followers_files.len() <= 20,
-        "Selecione de 1 a 20 arquivos."
+        "파일을 1~20개 선택하세요."
     );
     let mut followers = Vec::new();
     for file in followers_files {
         followers.extend(features::read_followers_file(&file, false)?);
-        anyhow::ensure!(followers.len() <= 200_000, "A lista excede 200 mil contas.");
+        anyhow::ensure!(followers.len() <= 200_000, "목록이 20만 개 계정을 초과합니다.");
     }
     let following = features::read_followers_file(&following_file, true)?;
     anyhow::ensure!(following.len() <= 200_000, "A lista excede 200 mil contas.");
@@ -1483,7 +1483,7 @@ fn export_preferences(config: &AppConfig, secret: &str, confirm: &str) -> anyhow
 
     anyhow::ensure!(
         secret.chars().count() >= 8 && secret == confirm,
-        "Use uma senha de backup com pelo menos 8 caracteres e confirme-a."
+        "백업 비밀번호는 8자 이상이어야 하며 확인 입력과 일치해야 합니다."
     );
     let Some(path) = rfd::FileDialog::new()
         .add_filter("InstaFast Backup", &["ifbackup"])
@@ -1492,8 +1492,8 @@ fn export_preferences(config: &AppConfig, secret: &str, confirm: &str) -> anyhow
     else {
         return Ok(());
     };
-    anyhow::ensure!(!path.exists(), "Escolha um novo arquivo de backup.");
-    let temp = tempfile::tempdir_in(path.parent().context("Diretório de backup inválido.")?)?;
+    anyhow::ensure!(!path.exists(), "새 백업 파일을 선택하세요.");
+    let temp = tempfile::tempdir_in(path.parent().context("백업 폴더가 올바르지 않습니다.")?)?;
     let mut export_options = BackupExportOptions::new(secret, false, None);
     let mut filtered = AppConfig::default();
     apply_imported_preferences(&mut filtered, config);
@@ -1543,7 +1543,7 @@ fn check_chat_attempt(extra: &mut DesktopFeatures) -> anyhow::Result<()> {
         !extra
             .last_chat_attempt
             .is_some_and(|instant| instant.elapsed() < Duration::from_secs(2)),
-        "Aguarde antes de tentar novamente."
+        "다시 시도하기 전에 잠시 기다리세요."
     );
     extra.last_chat_attempt = Some(Instant::now());
     Ok(())
@@ -1554,10 +1554,10 @@ fn cancel_media(options: &LaunchOptions, id: i64) -> anyhow::Result<()> {
         .vault
         .downloads()
         .get_download(id)?
-        .context("Download não encontrado.")?;
+        .context("다운로드 항목을 찾을 수 없습니다.")?;
     anyhow::ensure!(
         job.account_id == options.config.active_account_id,
-        "Download não encontrado."
+        "다운로드 항목을 찾을 수 없습니다."
     );
     options.vault.cancel_download(id);
     Ok(())
@@ -1568,11 +1568,11 @@ fn queue_media_probe(
     browser: Option<&WebView>,
     proxy: EventLoopProxy<DesktopEvent>,
 ) -> anyhow::Result<()> {
-    let view = browser.context("Abra um post, Reel ou Story para salvar a mídia exibida.")?;
+    let view = browser.context("미디어를 저장하려면 게시물, 릴스 또는 스토리를 여세요.")?;
     let page = view.url()?;
     anyhow::ensure!(
         !options.is_demo && features::is_post_route(&page),
-        "Abra um post, Reel ou Story para salvar a mídia exibida."
+        "미디어를 저장하려면 게시물, 릴스 또는 스토리를 여세요."
     );
     let account = options.config.active_account_id.clone();
     view.evaluate_script_with_callback(features::MEDIA_SCRIPT, move |data| {
@@ -1593,11 +1593,11 @@ fn queue_displayed_media(options: &LaunchOptions, page: &str, data: &str) -> any
     items.retain(|item| crate::vault::downloads::is_displayed_media_url(&item.url));
     anyhow::ensure!(
         !items.is_empty(),
-        "Nenhuma mídia disponível neste conteúdo."
+        "이 콘텐츠에 저장할 수 있는 미디어가 없습니다."
     );
     let confirm = rfd::MessageDialog::new()
         .set_title("InstaFast Plus")
-        .set_description(format!("Salvar {} item(ns) da mídia exibida?", items.len()))
+        .set_description(format!("표시된 미디어 {}개를 저장할까요?", items.len()))
         .set_buttons(rfd::MessageButtons::OkCancel)
         .show();
     if confirm == rfd::MessageDialogResult::Ok {
@@ -1637,15 +1637,15 @@ fn process_local_media(
     use crate::vault::ffmpeg::{self, AudioFormat};
 
     let ffmpeg_bin = ffmpeg::resolve_ffmpeg(Some(&options.paths.state))
-        .context("Instale o FFmpeg ou defina INSTAFAST_FFMPEG para processar mídia.")?;
+        .context("미디어를 처리하려면 FFmpeg를 설치하거나 INSTAFAST_FFMPEG 경로를 지정하세요.")?;
     let Some(input) = rfd::FileDialog::new()
         .set_title(if mux {
-            "Escolher vídeo"
+            "동영상 선택"
         } else {
-            "Escolher mídia"
+            "미디어 선택"
         })
         .add_filter(
-            "Mídia",
+            "미디어",
             &["mp4", "mov", "webm", "mkv", "mp3", "m4a", "wav", "ogg"],
         )
         .pick_file()
@@ -1654,8 +1654,8 @@ fn process_local_media(
     };
     let audio = if mux {
         let Some(audio) = rfd::FileDialog::new()
-            .set_title("Escolher áudio")
-            .add_filter("Áudio", &["mp3", "m4a", "wav", "ogg", "aac", "opus"])
+            .set_title("오디오 선택")
+             .add_filter("오디오", &["mp3", "m4a", "wav", "ogg", "aac", "opus"])
             .pick_file()
         else {
             return Ok(());
@@ -1666,8 +1666,8 @@ fn process_local_media(
     };
     let extension = if mux { "mp4" } else { "mp3" };
     let Some(output) = rfd::FileDialog::new()
-        .set_title("Salvar mídia")
-        .add_filter("Arquivo de mídia", &[extension])
+        .set_title("미디어 저장")
+        .add_filter("미디어 파일", &[extension])
         .set_file_name(format!("instafast.{extension}"))
         .save_file()
     else {
@@ -1675,11 +1675,11 @@ fn process_local_media(
     };
     anyhow::ensure!(
         output.is_absolute() && !output.exists(),
-        "Escolha um novo arquivo de saída."
+        "새 출력 파일을 선택하세요."
     );
     options.tokio_rt.spawn(async move {
         let result = async {
-            let parent = output.parent().context("Diretório de saída inválido.")?;
+            let parent = output.parent().context("출력 폴더가 올바르지 않습니다.")?;
             let temp = tempfile::tempdir_in(parent)?;
             let generated = temp.path().join(format!("media.{extension}"));
             if let Some(audio) = audio {
@@ -1914,9 +1914,9 @@ fn handle_desktop_js_event(
                 ..Default::default()
             };
             if let Err(err) = options.vault.enqueue_download(req) {
-                extra.toast = format!("Erro ao baixar mídia: {err}");
+                extra.toast = format!("미디어 다운로드 오류: {err}");
             } else {
-                extra.toast = "Download iniciado...".to_owned();
+                extra.toast = "다운로드를 시작했습니다...".to_owned();
             }
         }
         JsEvent::AntiDeleteCapture {
@@ -2036,7 +2036,7 @@ fn handle_desktop_js_event(
         }
         JsEvent::CopyText { text, .. } => {
             let _ = copy_text_to_clipboard(&text);
-            extra.toast = "Copiado para a área de transferência.".to_owned();
+            extra.toast = "클립보드에 복사했습니다.".to_owned();
         }
         JsEvent::RequestChatUnlock { thread_id, .. } => {
             extra.selected_chat = Some(thread_id);
@@ -2053,7 +2053,7 @@ fn handle_desktop_js_event(
             ..
         } => {
             if !complete {
-                extra.followers_sync_status = "Sincronização incompleta.".to_owned();
+                extra.followers_sync_status = "동기화가 완료되지 않았습니다.".to_owned();
                 return;
             }
             let f_entries: Vec<SyncUserEntry> = if !follower_entries.is_empty() {
@@ -2084,7 +2084,7 @@ fn handle_desktop_js_event(
                     .record_snapshot_with_ids(&account_id, &f_entries, &g_entries)
             {
                 extra.followers_sync_status = format!(
-                    "Sincronizado: {} seguidores · {} seguindo · {} novos unfollows",
+                    "동기화 완료: 팔로워 {}명 · 팔로잉 {}명 · 신규 언팔로우 {}명",
                     f_entries.len(),
                     g_entries.len(),
                     res.unfollowed_me.len()
