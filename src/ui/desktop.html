@@ -4,248 +4,557 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>InstaFast Plus</title>
 <style>
-  :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #101015; color: #f4f4f6; }
-  body { margin: 0; }
+  :root {
+    --bg: #000000;
+    --rail-bg: #0b0d10;
+    --surface: #121212;
+    --surface-2: #1c1c21;
+    --surface-hover: #26262c;
+    --border: #262626;
+    --text: #f5f5f5;
+    --text-2: #a8a8b3;
+    --text-muted: #73737c;
+    --accent: #e1306c;
+    --accent-2: #833ab4;
+    --danger: #ff4d6d;
+    --ig-grad: linear-gradient(45deg, #833ab4 0%, #c13584 25%, #e1306c 50%, #f77737 75%, #fcaf45 100%);
+    color-scheme: dark;
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  body.light {
+    --bg: #ffffff;
+    --rail-bg: #fafafa;
+    --surface: #ffffff;
+    --surface-2: #f4f4f6;
+    --surface-hover: #eaecef;
+    --border: #dbdbdb;
+    --text: #0f0f12;
+    --text-2: #555560;
+    --text-muted: #8e8e98;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
   [hidden] { display: none !important; }
-  header { box-sizing: border-box; height: 52px; padding: 0 12px; display: flex; align-items: center;
-    gap: 6px; border-bottom: 1px solid #35353d; overflow: auto; scrollbar-width: none; }
-  strong { margin-right: 6px; white-space: nowrap; }
-  .accent { color: #f299ca; }
-  main { margin: 32px auto; max-width: 480px; padding: 0 20px 28px; }
+
+  /* Left 69px icon rail matching Linux NavRail */
+  aside.if-rail {
+    position: fixed;
+    left: 0; top: 0; bottom: 0;
+    width: 69px;
+    background: var(--rail-bg);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 0 12px;
+    gap: 3px;
+    z-index: 20;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  aside.if-rail::-webkit-scrollbar { display: none; }
+  .if-rail-btn {
+    width: 46px; height: 42px;
+    border: none; background: transparent; color: var(--text);
+    border-radius: 10px;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; padding: 0; flex-shrink: 0;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .if-rail-btn:hover { background: var(--surface-hover); }
+  .if-rail-btn.active { color: var(--accent); background: rgba(225, 48, 108, 0.12); }
+  .if-rail-btn.brand { margin-bottom: 6px; height: 46px; }
+  .if-rail-btn svg { width: 22px; height: 22px; display: block; }
+  .if-rail-btn.brand svg { width: 26px; height: 26px; }
+  .if-rail-spacer { flex: 1; min-height: 8px; }
+  .if-rail-counter {
+    font-size: 10px; font-weight: 600; color: var(--text-muted);
+    margin: 4px 0 2px; user-select: none;
+  }
+
+  /* Top 52px bar matching Linux HeaderBar */
+  header.if-topbar {
+    position: fixed;
+    left: 69px; right: 0; top: 0;
+    height: 52px;
+    background: var(--rail-bg);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    gap: 12px;
+    z-index: 15;
+  }
+  .if-nav-group { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .if-top-nav-btn {
+    width: 34px; height: 34px;
+    border: none; background: transparent; color: var(--text);
+    border-radius: 8px; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; padding: 0;
+  }
+  .if-top-nav-btn:hover { background: var(--surface-hover); }
+  .if-top-nav-btn svg { width: 18px; height: 18px; }
+
+  .if-search-pill {
+    flex: 1; max-width: 440px; height: 34px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 0 12px;
+    display: flex; align-items: center; gap: 8px;
+    color: var(--text-2); cursor: pointer;
+    font-size: 13px; text-align: left;
+  }
+  .if-search-pill:hover { border-color: var(--text-muted); background: var(--surface-hover); }
+  .if-search-pill svg { width: 15px; height: 15px; flex-shrink: 0; }
+  .if-search-placeholder { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .if-kbd-hint {
+    font-size: 11px; font-weight: 600; color: var(--text-muted);
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 1px 6px;
+  }
+
+  .if-right-group { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .if-demo-pill {
+    font-size: 10px; font-weight: 700; letter-spacing: 0.4px;
+    padding: 3px 8px; border-radius: 999px;
+    background: rgba(225, 48, 108, 0.16); color: var(--accent);
+    border: 1px solid rgba(225, 48, 108, 0.35);
+  }
+  .if-top-pill {
+    height: 32px; padding: 0 12px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text); font-size: 12.5px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 7px;
+    cursor: pointer; white-space: nowrap;
+  }
+  .if-top-pill:hover { background: var(--surface-hover); }
+  .if-top-pill svg { width: 15px; height: 15px; }
+  .if-top-pill.ghost-on {
+    border-color: rgba(225, 48, 108, 0.55);
+    background: rgba(225, 48, 108, 0.12);
+  }
+  .if-ghost-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--accent); display: none;
+  }
+  .if-top-pill.ghost-on .if-ghost-dot { display: inline-block; }
+
+  .if-recent-dl {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 999px; padding: 2px 6px 2px 10px;
+  }
+  .if-recent-dl-name {
+    font-size: 11.5px; color: var(--text-2);
+    max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .if-mini-btn {
+    height: 24px; padding: 0 9px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface);
+    color: var(--text); font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  .if-mini-btn.primary { background: var(--ig-grad); border-color: transparent; color: #fff; }
+
+  /* Full-window overlay drawer / lock screen when state.panel === true */
+  main.if-overlay {
+    position: fixed;
+    left: 69px; right: 0; top: 52px; bottom: 0;
+    background: rgba(0, 0, 0, 0.92);
+    overflow-y: auto;
+    padding: 26px 20px 44px;
+    z-index: 30;
+  }
+  body.light main.if-overlay { background: rgba(250, 250, 250, 0.96); }
+  .if-card-wrap {
+    max-width: 580px; margin: 0 auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 22px 24px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  }
+  .if-card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 14px; margin-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .if-card-head h1 { margin: 0; font-size: 18px; font-weight: 700; }
   section, form { display: grid; gap: 10px; }
-  section { padding: 16px 0; border-bottom: 1px solid #35353d; }
-  h1, h2, p { margin: 4px 0; }
-  h2 { font-size: 1.12rem; }
-  button, input, select { box-sizing: border-box; font: inherit; color: inherit;
-    background: #202027; border: 1px solid #41414b; border-radius: 6px; padding: 6px 8px; }
-  button { cursor: pointer; width: fit-content; white-space: nowrap; }
-  button:hover { background: #34343d; }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid #f299ca; outline-offset: 2px; }
-  label { display: grid; gap: 5px; }
-  label:has(input[type=checkbox]) { display: flex; align-items: center; gap: 8px; }
-  #error { color: #ffadb9; margin: 12px 0; }
-  #pattern { color: #cecad2; }
+  section.if-sec { padding: 14px 0; border-bottom: 1px solid var(--border); }
+  section.if-sec:last-child { border-bottom: none; padding-bottom: 0; }
+  h2 { margin: 4px 0; font-size: 14.5px; font-weight: 600; color: var(--text); }
+  p { margin: 4px 0; }
+
+  input, select, .if-btn {
+    box-sizing: border-box; font: inherit; color: var(--text);
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 12px;
+  }
+  .if-btn {
+    cursor: pointer; width: fit-content; font-weight: 600; font-size: 13px;
+    display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  }
+  .if-btn:hover { background: var(--surface-hover); }
+  .if-btn.primary { background: var(--ig-grad); border-color: transparent; color: #fff; }
+  .if-btn.danger { border-color: rgba(255, 77, 109, 0.45); color: var(--danger); }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  label { display: grid; gap: 5px; font-size: 13px; color: var(--text-2); }
+  label:has(input[type=checkbox]) {
+    display: flex; align-items: center; gap: 10px; color: var(--text); cursor: pointer;
+    padding: 4px 0;
+  }
+  input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+  ul { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 6px; }
+  ul li {
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 10px; padding: 8px 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 13px;
+  }
+  #error { color: var(--danger); margin: 0 0 12px; font-weight: 600; }
+  #pattern { color: var(--text-2); font-size: 12.5px; }
 </style>
-<header>
-  <strong>InstaFast <span class="accent">Plus</span></strong>
-  <button type="button" data-action="back" data-label="Voltar|Back"></button>
-  <button type="button" data-action="home" data-label="Início|Home"></button>
-  <button type="button" data-action="explore" data-label="Explorar|Explore"></button>
-  <button type="button" data-action="reels">Reels</button>
-  <button type="button" data-action="direct">Direct</button>
-  <button type="button" id="ghost-btn" data-action="toggle_ghost" data-label="Fantasma|Ghost"></button>
-  <button type="button" id="theme-btn" data-action="toggle_theme" data-label="Tema|Theme"></button>
-  <button type="button" id="mark-read" data-action="mark_read" data-label="Confirmar leitura|Send read receipt" hidden></button>
-  <button type="button" data-action="reload" data-label="Recarregar|Reload"></button>
-  <button type="button" data-action="save_media" data-label="Salvar mídia|Save media"></button>
-  <button type="button" data-action="downloads" data-label="Downloads|Downloads"></button>
-  <button type="button" data-panel="vault" data-label="Cofre|Vault"></button>
-  <button type="button" data-panel="followers" data-label="Seguidores|Followers"></button>
-  <button type="button" data-panel="palette" data-label="Buscar (Ctrl+K)|Search (Ctrl+K)"></button>
-  <button type="button" data-action="settings" data-label="Configurações|Settings"></button>
-  <button type="button" data-action="lock" data-label="Bloquear|Lock"></button>
-  <span id="recent-dl" hidden style="display:inline-flex;align-items:center;gap:6px;margin-left:auto;">
-    <span id="recent-dl-name" style="font-size:12px;color:#b8b8c2;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-    <button type="button" id="recent-dl-open" data-label="Abrir conteúdo|Open file"></button>
-    <button type="button" id="recent-dl-folder" data-label="Abrir local|Open folder"></button>
-  </span>
+
+<aside class="if-rail" id="rail">
+  <button type="button" class="if-rail-btn brand" data-action="home" title="InstaFast Plus">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-action="home" data-tip="Início (Feed)|Home (Feed)">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6a2 2 0 0 0-1.33.51l-7.2 6.4A2 2 0 0 0 2.8 11v8.2A2.3 2.3 0 0 0 5.1 21.5h3.7a1 1 0 0 0 1-1v-4.7a2.2 2.2 0 0 1 4.4 0v4.7a1 1 0 0 0 1 1h3.7a2.3 2.3 0 0 0 2.3-2.3V11a2 2 0 0 0-.67-1.49l-7.2-6.4A2 2 0 0 0 12 2.6Z"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-action="reels" title="Reels">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M3 8.5h18M9 3l3 5.5M14.5 3l3 5.5"/><path d="M10.2 12.2 15.2 15l-5 2.8v-5.6Z" fill="currentColor" stroke="none"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-action="direct" data-tip="Direct (Mensagens)|Direct (Messages)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4.5 10.6 14.9"/><path d="M21 4.5 14.3 20.5 10.6 14.9 3.5 11.2 21 4.5Z"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-action="stories" data-tip="Stories|Stories">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.8"/><circle cx="12" cy="12" r="5.3"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-action="ig_search" data-tip="Pesquisar|Search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m20.5 20.5-4.7-4.7"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-action="ig_notifications" data-tip="Notificações|Notifications">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.4s-7.5-4.7-9.5-9.2C.9 7.6 3.2 4 6.8 4c2.1 0 3.9 1.1 5.2 2.8C13.3 5.1 15.1 4 17.2 4c3.6 0 5.9 3.6 4.3 7.2-2 4.5-9.5 9.2-9.5 9.2Z"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-panel="followers" data-tip="Seguidores & Unfollow Tracker|Followers & Unfollow Tracker">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 18.8a5.6 5.6 0 0 1 11 0"/><circle cx="17" cy="9.5" r="2.5"/><path d="M15.8 18.8h5a4 4 0 0 0-3.2-3.9"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-action="downloads" data-tip="Downloads|Downloads">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.8v11.4"/><path d="m7.5 11.2 4.5 4.6 4.5-4.6"/><path d="M4.5 19.5h15"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-action="viewer_profile" data-tip="Meu Perfil|My Profile">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 19.5a7.5 7.5 0 0 1 14.4 0"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-panel="accounts" data-tip="Contas Isoladas|Isolated Accounts">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5h15.5"/><path d="m15.5 4.8 4 3.7-4 3.7"/><path d="M20 15.5H4.5"/><path d="m8.5 11.8-4 3.7 4 3.7"/></svg>
+  </button>
+
+  <div class="if-rail-spacer"></div>
+  <span class="if-rail-counter">0 ads</span>
+
+  <button type="button" class="if-rail-btn" id="rail-ghost-btn" data-action="toggle_ghost" data-tip="Modo Fantasma|Ghost Mode">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c-4.2 0-7.2 3.1-7.2 7.4v9.6l2.4-1.8 2.4 1.8 2.4-1.8 2.4 1.8 2.4-1.8 2.4 1.8v-9.6c0-4.3-3-7.4-7.2-7.4Z"/><circle cx="9.6" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="14.4" cy="10.5" r="1" fill="currentColor" stroke="none"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-action="toggle_theme" data-tip="Alternar tema|Toggle theme">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17V3.5Z" fill="currentColor" stroke="none"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" id="rail-lock-btn" data-action="lock" data-tip="Bloquear|Lock">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-action="settings" data-tip="Configurações|Settings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
+  </button>
+  <button type="button" class="if-rail-btn" data-panel="vault" data-tip="Cofre (Anti-Delete & View-Once)|Vault (Anti-Delete & View-Once)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="9" y="4" width="6" height="6" rx="1.6"/><rect x="4" y="13.5" width="6" height="6" rx="1.6"/><rect x="14" y="13.5" width="6" height="6" rx="1.6"/></svg>
+  </button>
+</aside>
+
+<header class="if-topbar">
+  <div class="if-nav-group">
+    <button type="button" class="if-top-nav-btn" data-action="back" data-tip="Voltar|Back">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+    </button>
+    <button type="button" class="if-top-nav-btn" data-action="forward" data-tip="Avançar|Forward">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+    </button>
+    <button type="button" class="if-top-nav-btn" data-action="reload" data-tip="Recarregar|Reload">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+    </button>
+  </div>
+
+  <button type="button" class="if-search-pill" data-panel="palette">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="7"/><path d="m20.5 20.5-4.7-4.7"/></svg>
+    <span class="if-search-placeholder" data-label="Buscar perfis ou comandos...|Search profiles or commands..."></span>
+    <span class="if-kbd-hint">Ctrl+K</span>
+  </button>
+
+  <div class="if-right-group">
+    <span id="demo-pill" class="if-demo-pill" hidden>DEMO</span>
+    <span id="recent-dl" class="if-recent-dl" hidden>
+      <span id="recent-dl-name" class="if-recent-dl-name"></span>
+      <button type="button" id="recent-dl-open" class="if-mini-btn primary" data-label="Abrir conteúdo|Open file"></button>
+      <button type="button" id="recent-dl-folder" class="if-mini-btn" data-label="Abrir local|Open folder"></button>
+    </span>
+    <button type="button" id="mark-read" class="if-top-pill" data-action="mark_read" data-label="Confirmar leitura|Send read receipt" hidden></button>
+    <button type="button" id="ghost-btn" class="if-top-pill" data-action="toggle_ghost" data-tip="Alternar Modo Fantasma|Toggle Ghost Mode">
+      <span class="if-ghost-dot"></span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c-4.2 0-7.2 3.1-7.2 7.4v9.6l2.4-1.8 2.4 1.8 2.4-1.8 2.4 1.8 2.4-1.8 2.4 1.8v-9.6c0-4.3-3-7.4-7.2-7.4Z"/><circle cx="9.6" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="14.4" cy="10.5" r="1" fill="currentColor" stroke="none"/></svg>
+      <span id="ghost-top-lbl">Normal</span>
+    </button>
+    <button type="button" class="if-top-pill" data-panel="accounts" data-tip="Gerenciar contas isoladas|Manage isolated accounts">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.8 19.5a7.5 7.5 0 0 1 14.4 0"/></svg>
+      <span id="account-pill-lbl">Primary</span>
+    </button>
+  </div>
 </header>
-<main hidden>
-  <p id="error" role="alert" hidden></p>
-  <form id="unlock" hidden>
-    <h1 data-label="Desbloquear InstaFast Plus|Unlock InstaFast Plus"></h1>
-    <label><span id="secret-label"></span>
-      <input name="secret" type="password" maxlength="256" required autocomplete="off">
-    </label>
-    <p id="pattern" data-label="Digite os pontos de 0 a 8 separados por hífens. A ordem começa no canto superior esquerdo.|Enter nodes 0–8 separated by hyphens. Numbering starts at the top left." hidden></p>
-    <button data-label="Desbloquear|Unlock"></button>
-  </form>
-  <section id="downloads-panel" hidden>
-    <h1 data-label="Downloads|Downloads"></h1>
-    <ul id="download-items"></ul>
-    <button type="button" data-action="convert_audio" data-label="Extrair áudio MP3|Extract MP3 audio"></button>
-    <button type="button" data-action="mux_audio" data-label="Combinar vídeo e áudio|Combine video and audio"></button>
-    <button type="button" data-action="downloads_folder" data-label="Abrir pasta|Open folder"></button>
-    <button type="button" data-action="done" data-label="Concluir|Done"></button>
-  </section>
-  <section id="vault-panel" hidden>
-    <h1 data-label="Cofre|Vault"></h1>
-    <p id="cipher"></p>
-    <p id="vault-records"></p>
-    <h2 data-label="Mensagens apagadas preservadas (Anti-Delete)|Preserved deleted messages (Anti-Delete)"></h2>
-    <ul id="vault-deleted-list"></ul>
-    <h2 data-label="Mídias de visualização única (View-Once)|View-Once captures"></h2>
-    <ul id="vault-vo-list"></ul>
-    <h2 data-label="Backup criptografado de preferências|Encrypted preferences backup"></h2>
-    <form id="export-prefs">
-      <label><span data-label="Senha do backup|Backup password"></span><input type="password" name="passphrase" minlength="8" maxlength="256" required autocomplete="new-password"></label>
-      <label><span data-label="Confirmar senha|Confirm password"></span><input type="password" name="confirm" minlength="8" maxlength="256" required autocomplete="new-password"></label>
-      <button data-label="Exportar preferências|Export preferences"></button>
+
+<main class="if-overlay" hidden>
+  <div class="if-card-wrap">
+    <p id="error" role="alert" hidden></p>
+
+    <form id="unlock" hidden>
+      <div class="if-card-head">
+        <h1 data-label="Desbloquear InstaFast Plus|Unlock InstaFast Plus"></h1>
+      </div>
+      <label><span id="secret-label"></span>
+        <input name="secret" type="password" maxlength="256" required autocomplete="off">
+      </label>
+      <p id="pattern" data-label="Digite os pontos de 0 a 8 separados por hífens.|Enter nodes 0–8 separated by hyphens." hidden></p>
+      <button class="if-btn primary" data-label="Desbloquear|Unlock"></button>
     </form>
-    <form id="import-prefs">
-      <label><span data-label="Senha do backup|Backup password"></span><input type="password" name="passphrase" maxlength="256" required autocomplete="off"></label>
-      <button data-label="Escolher backup e importar preferências|Choose backup and import preferences"></button>
-    </form>
-    <button type="button" data-action="done" data-label="Concluir|Done"></button>
-  </section>
-  <section id="followers-panel" hidden>
-    <h1 data-label="Seguidores &amp; Unfollow Tracker|Followers &amp; Unfollow Tracker"></h1>
-    <p id="follower-counts"></p>
-    <p id="follower-sync-status" style="color:#b8b8c2;font-size:13px;"></p>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-      <button type="button" data-action="sync_followers" data-label="Sincronizar ao vivo|Live sync"></button>
-      <button type="button" data-action="cancel_followers_sync" data-label="Cancelar sync|Cancel sync"></button>
-      <button type="button" data-action="import_followers" data-label="Importar JSON do Instagram|Import Instagram JSON"></button>
-    </div>
-    <h2 data-label="Verificar bloqueio ou perfil apagado|Check block or deleted account"></h2>
-    <form id="block-check-form" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-      <input name="username" placeholder="@usuario" maxlength="64" required style="flex:1;min-width:160px;">
-      <button data-label="Verificar|Check"></button>
-    </form>
-    <div id="block-verdict-box" hidden style="padding:10px;border-radius:8px;background:#1a1a22;border:1px solid #35353d;">
-      <strong id="block-verdict-title" style="display:block;margin-bottom:4px;"></strong>
-      <p id="block-verdict-detail" style="font-size:13px;white-space:pre-line;color:#cecad2;"></p>
-    </div>
-    <h2 data-label="Não seguem de volta|Not following back"></h2>
-    <p id="unfollow-status" style="color:#b8b8c2;font-size:13px;"></p>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-      <button type="button" id="unfollow-batch-btn" data-label="Deixar de seguir lote (20)|Batch unfollow (20)"></button>
-      <button type="button" data-action="pause_unfollow" data-label="Pausar|Pause"></button>
-      <button type="button" data-action="resume_unfollow" data-label="Retomar|Resume"></button>
-      <button type="button" data-action="stop_unfollow" data-label="Parar|Stop"></button>
-    </div>
-    <ul id="non-reciprocal-list"></ul>
-    <h2 data-label="Mudanças no histórico local|Changes in local history"></h2>
-    <ul id="follower-events"></ul>
-    <button type="button" data-action="done" data-label="Concluir|Done"></button>
-  </section>
-  <section id="palette-panel" hidden>
-    <h1 data-label="Buscar perfis e comandos (Ctrl+K)|Search profiles and commands (Ctrl+K)"></h1>
-    <form id="profile">
-      <label><span data-label="Buscar @usuário do Instagram|Search Instagram @username"></span><input id="palette-search-input" name="username" maxlength="64" required autocomplete="off"></label>
-      <button data-label="Abrir perfil|Open profile"></button>
-    </form>
-    <ul id="palette-profile-results"></ul>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;">
-      <button type="button" data-action="home" data-label="Início|Home"></button>
-      <button type="button" data-action="explore" data-label="Explorar|Explore"></button>
-      <button type="button" data-action="reels">Reels</button>
-      <button type="button" data-action="direct">Direct</button>
-      <button type="button" data-panel="followers" data-label="Verificar bloqueio|Block checker"></button>
-      <button type="button" data-action="logout" data-label="Sair da conta|Log out"></button>
-      <button type="button" data-action="done" data-label="Concluir|Done"></button>
-    </div>
-  </section>
-  <div id="settings" hidden>
-    <h1 data-label="Configurações|Settings"></h1>
-    <section id="privacy-section">
-      <h2 data-label="Modo fantasma e anúncios|Ghost Mode and ads"></h2>
-      <p id="safe-mode" data-label="Modo seguro ativo. Reinicie sem --safe-mode para aplicar estes filtros.|Safe mode is active. Restart without --safe-mode to apply these filters." hidden></p>
-      <form id="privacy">
-        <label><input type="checkbox" name="ghost_story"><span data-label="Ocultar visualização de stories|Hide story views"></span></label>
-        <label><input type="checkbox" name="ghost_live"><span data-label="Ocultar presença em lives|Hide live presence"></span></label>
-        <label><input type="checkbox" name="ghost_direct"><span data-label="Suprimir confirmação de leitura no Direct|Suppress Direct read receipts"></span></label>
-        <label><input type="checkbox" name="manual_mark_read"><span data-label="Permitir confirmação manual de leitura|Allow manual read receipts"></span></label>
-        <label><input type="checkbox" name="download_stories_with_music"><span data-label="Incluir áudio disponível nos Stories|Include available Story audio"></span></label>
-        <label><input type="checkbox" name="anti_typing"><span data-label="Ocultar digitação|Hide typing"></span></label>
-        <label><input type="checkbox" name="hide_online_status"><span data-label="Ocultar status online|Hide online status"></span></label>
-        <label><input type="checkbox" name="hide_last_activity"><span data-label="Ocultar última atividade|Hide last activity"></span></label>
-        <label><input type="checkbox" name="block_feed_ads"><span data-label="Filtrar anúncios do feed|Filter feed ads"></span></label>
-        <label><input type="checkbox" name="block_story_ads"><span data-label="Filtrar anúncios em stories|Filter story ads"></span></label>
-        <label><input type="checkbox" name="block_reels_ads"><span data-label="Filtrar anúncios em Reels|Filter Reel ads"></span></label>
-        <label><input type="checkbox" name="block_shopping_ads"><span data-label="Filtrar anúncios de compras|Filter shopping ads"></span></label>
-        <label><input type="checkbox" name="hide_sponsored_posts"><span data-label="Ocultar posts patrocinados|Hide sponsored posts"></span></label>
-        <button data-label="Salvar filtros|Save filters"></button>
-      </form>
+
+    <section id="downloads-panel" hidden>
+      <div class="if-card-head">
+        <h1 data-label="Downloads|Downloads"></h1>
+        <button type="button" class="if-btn" data-action="done" data-label="Fechar|Close"></button>
+      </div>
+      <ul id="download-items"></ul>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button type="button" class="if-btn" data-action="convert_audio" data-label="Extrair áudio MP3|Extract MP3 audio"></button>
+        <button type="button" class="if-btn" data-action="mux_audio" data-label="Combinar vídeo e áudio|Combine video and audio"></button>
+        <button type="button" class="if-btn" data-action="downloads_folder" data-label="Abrir pasta|Open folder"></button>
+      </div>
     </section>
-    <section id="chats">
-      <h2 data-label="Proteção por conversa|Conversation protection"></h2>
-      <form id="chat">
-        <label><span data-label="Link ou ID da conversa do Direct|Direct thread URL or ID"></span>
-          <input name="chat" maxlength="2048" required>
-        </label>
-        <label><span data-label="Ação|Action"></span>
-          <select name="operation">
-            <option value="open" data-label="Abrir com credencial|Open with credential"></option>
-            <option value="hide" data-label="Ocultar conversa|Hide conversation"></option>
-            <option value="lock" data-label="Bloquear conversa|Lock conversation"></option>
-            <option value="unprotect" data-label="Remover proteção|Remove protection"></option>
-          </select>
-        </label>
-        <label><span data-label="Credencial para abrir ou alterar uma conversa protegida|Credential to open or change a protected conversation"></span>
-          <input name="secret" type="password" maxlength="256" autocomplete="off">
-        </label>
-        <button data-label="Aplicar|Apply"></button>
-      </form>
-      <details>
-        <summary data-label="Senha exclusiva para conversas|Separate password for conversations"></summary>
-        <form id="chat-secret">
-          <label><span data-label="Credencial atual (se configurada)|Current credential (if configured)"></span>
-            <input name="current" type="password" maxlength="256" autocomplete="off">
-          </label>
-          <label><span data-label="Nova senha|New password"></span>
-            <input name="secret" type="password" minlength="6" maxlength="256" required autocomplete="new-password">
-          </label>
-          <label><span data-label="Confirmar senha|Confirm password"></span>
-            <input name="confirm" type="password" minlength="6" maxlength="256" required autocomplete="new-password">
-          </label>
-          <button data-label="Salvar senha|Save password"></button>
+
+    <section id="vault-panel" hidden>
+      <div class="if-card-head">
+        <h1 data-label="Cofre|Vault"></h1>
+        <button type="button" class="if-btn" data-action="done" data-label="Fechar|Close"></button>
+      </div>
+      <p id="cipher" style="font-size:12.5px;color:var(--text-2);"></p>
+      <p id="vault-records" style="font-size:13px;"></p>
+      <section class="if-sec">
+        <h2 data-label="Mensagens apagadas preservadas (Anti-Delete)|Preserved deleted messages (Anti-Delete)"></h2>
+        <ul id="vault-deleted-list"></ul>
+      </section>
+      <section class="if-sec">
+        <h2 data-label="Mídias de visualização única (View-Once)|View-Once captures"></h2>
+        <ul id="vault-vo-list"></ul>
+      </section>
+      <section class="if-sec">
+        <h2 data-label="Backup criptografado de preferências|Encrypted preferences backup"></h2>
+        <form id="export-prefs">
+          <label><span data-label="Senha do backup|Backup password"></span><input type="password" name="passphrase" minlength="8" maxlength="256" required autocomplete="new-password"></label>
+          <label><span data-label="Confirmar senha|Confirm password"></span><input type="password" name="confirm" minlength="8" maxlength="256" required autocomplete="new-password"></label>
+          <button class="if-btn primary" data-label="Exportar preferências|Export preferences"></button>
         </form>
-      </details>
+        <form id="import-prefs">
+          <label><span data-label="Senha do backup|Backup password"></span><input type="password" name="passphrase" maxlength="256" required autocomplete="off"></label>
+          <button class="if-btn" data-label="Escolher backup e importar preferências|Choose backup and import preferences"></button>
+        </form>
+      </section>
     </section>
-    <section id="accounts">
-      <h2 data-label="Perfis de conta|Account profiles"></h2>
+
+    <section id="followers-panel" hidden>
+      <div class="if-card-head">
+        <h1 data-label="Seguidores &amp; Unfollow Tracker|Followers &amp; Unfollow Tracker"></h1>
+        <button type="button" class="if-btn" data-action="done" data-label="Fechar|Close"></button>
+      </div>
+      <p id="follower-counts" style="font-weight:600;"></p>
+      <p id="follower-sync-status" style="color:var(--text-2);font-size:13px;"></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="if-btn primary" data-action="sync_followers" data-label="Sincronizar ao vivo|Live sync"></button>
+        <button type="button" class="if-btn" data-action="cancel_followers_sync" data-label="Cancelar sync|Cancel sync"></button>
+        <button type="button" class="if-btn" data-action="import_followers" data-label="Importar JSON do Instagram|Import Instagram JSON"></button>
+      </div>
+      <section class="if-sec">
+        <h2 data-label="Verificar bloqueio ou perfil apagado|Check block or deleted account"></h2>
+        <form id="block-check-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input name="username" placeholder="@username" maxlength="64" required style="flex:1;min-width:180px;">
+          <button class="if-btn primary" data-label="Verificar|Check"></button>
+        </form>
+        <div id="block-verdict-box" hidden style="padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-top:6px;">
+          <strong id="block-verdict-title" style="display:block;margin-bottom:4px;"></strong>
+          <p id="block-verdict-detail" style="font-size:13px;white-space:pre-line;color:var(--text-2);"></p>
+        </div>
+      </section>
+      <section class="if-sec">
+        <h2 data-label="Não seguem de volta|Not following back"></h2>
+        <p id="unfollow-status" style="color:var(--text-2);font-size:13px;"></p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="unfollow-batch-btn" class="if-btn primary" data-label="Deixar de seguir lote (20)|Batch unfollow (20)"></button>
+          <button type="button" class="if-btn" data-action="pause_unfollow" data-label="Pausar|Pause"></button>
+          <button type="button" class="if-btn" data-action="resume_unfollow" data-label="Retomar|Resume"></button>
+          <button type="button" class="if-btn danger" data-action="stop_unfollow" data-label="Parar|Stop"></button>
+        </div>
+        <ul id="non-reciprocal-list"></ul>
+      </section>
+      <section class="if-sec">
+        <h2 data-label="Mudanças no histórico local|Changes in local history"></h2>
+        <ul id="follower-events"></ul>
+      </section>
+    </section>
+
+    <section id="palette-panel" hidden>
+      <div class="if-card-head">
+        <h1 data-label="Buscar perfis e comandos (Ctrl+K)|Search profiles and commands (Ctrl+K)"></h1>
+        <button type="button" class="if-btn" data-action="done" data-label="Fechar|Close"></button>
+      </div>
+      <form id="profile">
+        <label><span data-label="Buscar @usuário do Instagram|Search Instagram @username"></span>
+          <input id="palette-search-input" name="username" maxlength="64" required autocomplete="off">
+        </label>
+        <button class="if-btn primary" data-label="Abrir perfil|Open profile"></button>
+      </form>
+      <ul id="palette-profile-results"></ul>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button type="button" class="if-btn" data-action="home" data-label="Início|Home"></button>
+        <button type="button" class="if-btn" data-action="explore" data-label="Explorar|Explore"></button>
+        <button type="button" class="if-btn" data-action="reels">Reels</button>
+        <button type="button" class="if-btn" data-action="direct">Direct</button>
+        <button type="button" class="if-btn" data-panel="followers" data-label="Verificar bloqueio|Block checker"></button>
+        <button type="button" class="if-btn danger" data-action="logout" data-label="Sair da conta|Log out"></button>
+      </div>
+    </section>
+
+    <section id="accounts-panel" hidden>
+      <div class="if-card-head">
+        <h1 data-label="Contas Isoladas|Isolated Accounts"></h1>
+        <button type="button" class="if-btn" data-action="done" data-label="Fechar|Close"></button>
+      </div>
       <form id="switch">
         <label><span data-label="Perfil ativo|Active profile"></span><select name="id"></select></label>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button data-label="Abrir perfil|Open profile"></button>
-          <button type="button" data-action="logout" data-label="Sair da conta (Deslogar)|Log out"></button>
-          <button type="button" id="remove-account-btn" data-label="Remover perfil|Remove profile"></button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="if-btn primary" data-label="Abrir perfil|Open profile"></button>
+          <button type="button" class="if-btn" data-action="logout" data-label="Sair da conta (Deslogar)|Log out"></button>
+          <button type="button" id="remove-account-btn" class="if-btn danger" data-label="Remover perfil|Remove profile"></button>
         </div>
       </form>
-      <form id="add">
-        <label><span data-label="Nome do novo perfil|New profile name"></span>
-          <input name="name" maxlength="80" required>
-        </label>
-        <button data-label="Adicionar perfil|Add profile"></button>
-      </form>
+      <section class="if-sec">
+        <form id="add">
+          <label><span data-label="Nome do novo perfil|New profile name"></span>
+            <input name="name" maxlength="80" required>
+          </label>
+          <button class="if-btn" data-label="Adicionar perfil|Add profile"></button>
+        </form>
+      </section>
     </section>
-    <section>
-      <h2 data-label="Bloqueio do aplicativo|App Lock"></h2>
-      <form id="lock-settings">
-        <label id="current"><span data-label="Credencial atual|Current credential"></span>
-          <input name="current" type="password" maxlength="256" autocomplete="off">
-        </label>
-        <label><span data-label="Método|Method"></span>
-          <select name="method">
-            <option value="pin">PIN</option>
-            <option value="password" data-label="Senha|Password"></option>
-          </select>
-        </label>
-        <label><span data-label="Nova credencial|New credential"></span>
-          <input name="secret" type="password" maxlength="256" required autocomplete="new-password">
-        </label>
-        <label><span data-label="Confirmar credencial|Confirm credential"></span>
-          <input name="confirm" type="password" maxlength="256" required autocomplete="new-password">
-        </label>
-        <label><span data-label="Bloquear após minutos de inatividade (0 para manual)|Lock after minutes of inactivity (0 for manual)"></span>
-          <input name="minutes" type="number" min="0" max="1440" required>
-        </label>
-        <button data-label="Salvar bloqueio|Save App Lock"></button>
-        <button type="button" id="disable" data-label="Desativar bloqueio|Disable App Lock"></button>
-      </form>
-    </section>
-    <section id="tray-section">
-      <h2 data-label="Bandeja|Tray"></h2>
-      <form id="tray">
-        <label><input name="close" type="checkbox"><span data-label="Ocultar ao fechar a janela|Hide on window close"></span></label>
-        <label><input name="start" type="checkbox"><span data-label="Iniciar na bandeja|Start in the tray"></span></label>
-        <button data-label="Salvar bandeja|Save tray settings"></button>
-      </form>
-    </section>
-    <section><button type="button" data-action="done" data-label="Concluir|Done"></button></section>
+
+    <div id="settings" hidden>
+      <div class="if-card-head">
+        <h1 data-label="Configurações|Settings"></h1>
+        <button type="button" class="if-btn" data-action="done" data-label="Fechar|Close"></button>
+      </div>
+      <section id="privacy-section" class="if-sec">
+        <h2 data-label="Modo fantasma e anúncios|Ghost Mode and ads"></h2>
+        <p id="safe-mode" data-label="Modo seguro ativo. Reinicie sem --safe-mode para aplicar estes filtros.|Safe mode is active. Restart without --safe-mode to apply these filters." hidden></p>
+        <form id="privacy">
+          <label><input type="checkbox" name="ghost_story"><span data-label="Ocultar visualização de stories|Hide story views"></span></label>
+          <label><input type="checkbox" name="ghost_live"><span data-label="Ocultar presença em lives|Hide live presence"></span></label>
+          <label><input type="checkbox" name="ghost_direct"><span data-label="Suprimir confirmação de leitura no Direct|Suppress Direct read receipts"></span></label>
+          <label><input type="checkbox" name="manual_mark_read"><span data-label="Permitir confirmação manual de leitura|Allow manual read receipts"></span></label>
+          <label><input type="checkbox" name="download_stories_with_music"><span data-label="Incluir áudio disponível nos Stories|Include available Story audio"></span></label>
+          <label><input type="checkbox" name="anti_typing"><span data-label="Ocultar digitação|Hide typing"></span></label>
+          <label><input type="checkbox" name="hide_online_status"><span data-label="Ocultar status online|Hide online status"></span></label>
+          <label><input type="checkbox" name="hide_last_activity"><span data-label="Ocultar última atividade|Hide last activity"></span></label>
+          <label><input type="checkbox" name="block_feed_ads"><span data-label="Filtrar anúncios do feed|Filter feed ads"></span></label>
+          <label><input type="checkbox" name="block_story_ads"><span data-label="Filtrar anúncios em stories|Filter story ads"></span></label>
+          <label><input type="checkbox" name="block_reels_ads"><span data-label="Filtrar anúncios em Reels|Filter Reel ads"></span></label>
+          <label><input type="checkbox" name="block_shopping_ads"><span data-label="Filtrar anúncios de compras|Filter shopping ads"></span></label>
+          <label><input type="checkbox" name="hide_sponsored_posts"><span data-label="Ocultar posts patrocinados|Hide sponsored posts"></span></label>
+          <button class="if-btn primary" data-label="Salvar filtros|Save filters"></button>
+        </form>
+      </section>
+      <section id="chats" class="if-sec">
+        <h2 data-label="Proteção por conversa|Conversation protection"></h2>
+        <form id="chat">
+          <label><span data-label="Link ou ID da conversa do Direct|Direct thread URL or ID"></span>
+            <input name="chat" maxlength="2048" required>
+          </label>
+          <label><span data-label="Ação|Action"></span>
+            <select name="operation">
+              <option value="open" data-label="Abrir com credencial|Open with credential"></option>
+              <option value="hide" data-label="Ocultar conversa|Hide conversation"></option>
+              <option value="lock" data-label="Bloquear conversa|Lock conversation"></option>
+              <option value="unprotect" data-label="Remover proteção|Remove protection"></option>
+            </select>
+          </label>
+          <label><span data-label="Credencial para abrir ou alterar uma conversa protegida|Credential to open or change a protected conversation"></span>
+            <input name="secret" type="password" maxlength="256" autocomplete="off">
+          </label>
+          <button class="if-btn primary" data-label="Aplicar|Apply"></button>
+        </form>
+        <details style="margin-top:6px;">
+          <summary style="cursor:pointer;font-size:13px;color:var(--text-2);" data-label="Senha exclusiva para conversas|Separate password for conversations"></summary>
+          <form id="chat-secret" style="margin-top:8px;">
+            <label><span data-label="Credencial atual (se configurada)|Current credential (if configured)"></span>
+              <input name="current" type="password" maxlength="256" autocomplete="off">
+            </label>
+            <label><span data-label="Nova senha|New password"></span>
+              <input name="secret" type="password" minlength="6" maxlength="256" required autocomplete="new-password">
+            </label>
+            <label><span data-label="Confirmar senha|Confirm password"></span>
+              <input name="confirm" type="password" minlength="6" maxlength="256" required autocomplete="new-password">
+            </label>
+            <button class="if-btn" data-label="Salvar senha|Save password"></button>
+          </form>
+        </details>
+      </section>
+      <section class="if-sec">
+        <h2 data-label="Bloqueio do aplicativo|App Lock"></h2>
+        <form id="lock-settings">
+          <label id="current"><span data-label="Credencial atual|Current credential"></span>
+            <input name="current" type="password" maxlength="256" autocomplete="off">
+          </label>
+          <label><span data-label="Método|Method"></span>
+            <select name="method">
+              <option value="pin">PIN</option>
+              <option value="password" data-label="Senha|Password"></option>
+            </select>
+          </label>
+          <label><span data-label="Nova credencial|New credential"></span>
+            <input name="secret" type="password" maxlength="256" required autocomplete="new-password">
+          </label>
+          <label><span data-label="Confirmar credencial|Confirm credential"></span>
+            <input name="confirm" type="password" maxlength="256" required autocomplete="new-password">
+          </label>
+          <label><span data-label="Bloquear após minutos de inatividade (0 para manual)|Lock after minutes of inactivity (0 for manual)"></span>
+            <input name="minutes" type="number" min="0" max="1440" required>
+          </label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="if-btn primary" data-label="Salvar bloqueio|Save App Lock"></button>
+            <button type="button" id="disable" class="if-btn danger" data-label="Desativar bloqueio|Disable App Lock"></button>
+          </div>
+        </form>
+      </section>
+      <section id="tray-section" class="if-sec">
+        <h2 data-label="Bandeja|Tray"></h2>
+        <form id="tray">
+          <label><input name="close" type="checkbox"><span data-label="Ocultar ao fechar a janela|Hide on window close"></span></label>
+          <label><input name="start" type="checkbox"><span data-label="Iniciar na bandeja|Start in the tray"></span></label>
+          <button class="if-btn primary" data-label="Salvar bandeja|Save tray settings"></button>
+        </form>
+      </section>
+    </div>
   </div>
 </main>
+
 <script>
   const el = id => document.getElementById(id);
   const send = (action, fields = {}) => window.ipc.postMessage(JSON.stringify({ action, ...fields }));
@@ -266,6 +575,9 @@
     if (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !previous?.locked) {
       event.preventDefault();
       send('open_panel', { panel: 'palette' });
+    } else if (event.key === 'Escape' && previous?.panel && !previous?.locked) {
+      event.preventDefault();
+      send('done');
     }
   });
   form('profile', 'open_profile');
@@ -299,15 +611,23 @@
   function render(state) {
     const english = state.lang === 'en';
     document.documentElement.lang = state.lang;
+    document.body.classList.toggle('light', state.darkTheme === false);
     document.querySelectorAll('[data-label]').forEach(node => {
       node.textContent = node.dataset.label.split('|')[Number(english)];
     });
-    document.querySelector('header').hidden = state.panel;
-    document.querySelector('main').hidden = !state.panel;
+    document.querySelectorAll('[data-tip]').forEach(node => {
+      node.title = node.dataset.tip.split('|')[Number(english)];
+    });
+    document.querySelector('main.if-overlay').hidden = !state.panel;
     el('unlock').hidden = !state.locked;
     el('settings').hidden = !state.panel || state.locked || state.downloadsOpen || !!state.auxPanel;
     el('mark-read').hidden = !state.manualRead;
-    el('ghost-btn').style.borderColor = state.ghostActive ? '#f299ca' : '#41414b';
+    el('demo-pill').hidden = !state.demo;
+    el('ghost-btn').classList.toggle('ghost-on', !!state.ghostActive);
+    el('rail-ghost-btn').classList.toggle('active', !!state.ghostActive);
+    el('ghost-top-lbl').textContent = state.ghostActive ? (english ? 'Ghost' : 'Fantasma') : 'Normal';
+    el('account-pill-lbl').textContent = state.activeLabel || (english ? 'Primary' : 'Principal');
+    el('rail-lock-btn').hidden = !state.lockEnabled;
     if (state.recentDownload) {
       el('recent-dl').hidden = false;
       el('recent-dl-name').textContent = state.recentDownload.name;
@@ -316,7 +636,7 @@
     } else {
       el('recent-dl').hidden = true;
     }
-    for (const name of ['vault', 'followers', 'palette']) {
+    for (const name of ['vault', 'followers', 'palette', 'accounts']) {
       el(name + '-panel').hidden = !state.panel || state.locked || state.auxPanel !== name;
     }
     if (state.vault) {
@@ -324,19 +644,22 @@
       el('vault-records').textContent = (english ? 'Existing archive records: ' : 'Registros no arquivo: ') + (state.vault.records ?? '—');
       const delItems = (state.vault.deleted || []).map(m => {
         const li = document.createElement('li');
-        li.textContent = (m.sender || '?') + ': ' + (m.text || (m.media_url ? '[Mídia]' : ''));
+        li.textContent = (m.sender || '?') + ': ' + (m.text || (m.media_url ? '[Media]' : ''));
         return li;
       });
       el('vault-deleted-list').replaceChildren(...delItems);
       const voItems = (state.vault.viewOnce || []).map(v => {
         const li = document.createElement('li');
-        li.textContent = (v.sender || '?') + ' · ' + (v.media_type || 'view_once');
+        const label = document.createElement('span');
+        label.textContent = (v.sender || '?') + ' · ' + (v.media_type || 'view_once');
+        li.append(label);
         if (v.local_path) {
           const openBtn = document.createElement('button');
           openBtn.type = 'button';
+          openBtn.className = 'if-mini-btn';
           openBtn.textContent = english ? 'Open' : 'Abrir';
           openBtn.onclick = () => send('open_file', { path: v.local_path });
-          li.append(' ', openBtn);
+          li.append(openBtn);
         }
         return li;
       });
@@ -354,19 +677,21 @@
       if (state.followers.blockVerdict) {
         el('block-verdict-box').hidden = false;
         el('block-verdict-title').textContent = state.followers.blockVerdict.title;
-        el('block-verdict-title').style.color = state.followers.blockVerdict.alert ? '#ffadb9' : '#f4f4f6';
+        el('block-verdict-title').style.color = state.followers.blockVerdict.alert ? '#ff4d6d' : 'var(--text)';
         el('block-verdict-detail').textContent = state.followers.blockVerdict.detail;
       } else {
         el('block-verdict-box').hidden = true;
       }
       el('non-reciprocal-list').replaceChildren(...(state.followers.nonReciprocal || []).map(name => {
         const li = document.createElement('li');
-        li.textContent = '@' + name;
+        const span = document.createElement('span');
+        span.textContent = '@' + name;
         const btn = document.createElement('button');
         btn.type = 'button';
+        btn.className = 'if-mini-btn';
         btn.textContent = english ? 'Unfollow' : 'Deixar de seguir';
         btn.onclick = () => send('start_unfollow', { usernames: [name] });
-        li.append(' ', btn);
+        li.append(span, btn);
         return li;
       }));
       el('follower-events').replaceChildren(...state.followers.events.map(name => {
@@ -380,6 +705,8 @@
         const li = document.createElement('li');
         const btn = document.createElement('button');
         btn.type = 'button';
+        btn.className = 'if-btn';
+        btn.style.width = '100%';
         btn.textContent = '@' + hit.username + (hit.full_name ? ' (' + hit.full_name + ')' : '');
         btn.onclick = () => send('open_profile', { username: hit.username });
         li.append(btn);
@@ -396,27 +723,36 @@
       const keys = ['queued','in_progress','completed','failed','cancelled'];
       const entries = state.downloads.map(item => {
         const li = document.createElement('li');
-        li.textContent = (item.file || item.kind) + ' · ' + (statuses[keys.indexOf(item.status)] || item.status);
-        if (item.message === 'FFmpeg') li.append(english ? ' · FFmpeg required' : ' · Requer FFmpeg');
+        const txt = document.createElement('span');
+        txt.textContent = (item.file || item.kind) + ' · ' + (statuses[keys.indexOf(item.status)] || item.status) +
+          (item.message === 'FFmpeg' ? (english ? ' · FFmpeg required' : ' · Requer FFmpeg') : '');
+        li.append(txt);
+        const actions = document.createElement('span');
+        actions.style.display = 'inline-flex';
+        actions.style.gap = '6px';
         if (item.status === 'completed' && item.path) {
           const openF = document.createElement('button');
           openF.type = 'button';
+          openF.className = 'if-mini-btn primary';
           openF.textContent = english ? 'Open file' : 'Abrir conteúdo';
           openF.onclick = () => send('open_file', { path: item.path });
           const openD = document.createElement('button');
           openD.type = 'button';
+          openD.className = 'if-mini-btn';
           openD.textContent = english ? 'Open folder' : 'Abrir local';
           openD.onclick = () => send('open_folder', { path: item.path });
-          li.append(' ', openF, ' ', openD);
+          actions.append(openF, openD);
         }
         if (item.status === 'queued' || item.status === 'in_progress') {
-          if (item.total > 0) li.append(' · ' + Math.floor(item.done * 100 / item.total) + '%');
+          if (item.total > 0) txt.textContent += ' · ' + Math.floor(item.done * 100 / item.total) + '%';
           const cancel = document.createElement('button');
           cancel.type = 'button';
+          cancel.className = 'if-mini-btn';
           cancel.textContent = english ? 'Cancel' : 'Cancelar';
           cancel.onclick = () => send('cancel_media', { id: item.id });
-          li.append(' ', cancel);
+          actions.append(cancel);
         }
+        li.append(actions);
         return li;
       });
       if (!entries.length) {
@@ -437,9 +773,9 @@
       }
       el('privacy').querySelector('button').disabled = state.safeMode;
     }
-    el('accounts').hidden = state.demo;
+    el('accounts-panel').hidden = el('accounts-panel').hidden || state.demo;
     el('tray-section').hidden = state.demo;
-    document.querySelectorAll('[data-action=back], [data-action=home], [data-action=explore], [data-action=reels], [data-action=direct], [data-action=save_media]')
+    document.querySelectorAll('[data-action=back], [data-action=forward], [data-action=explore], [data-action=reels], [data-action=direct], [data-action=save_media]')
       .forEach(button => button.hidden = state.demo);
     el('error').textContent = state.error;
     el('error').hidden = !state.error;

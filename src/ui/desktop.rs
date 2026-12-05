@@ -44,6 +44,7 @@ use zeroize::Zeroizing;
 
 const HOME: &str = "https://www.instagram.com/";
 const TOOLBAR_HEIGHT: f64 = 52.0;
+const RAIL_WIDTH: f64 = 69.0;
 #[cfg(windows)]
 const SHELL_URL: &str = "http://ifplus.localhost/";
 #[cfg(target_os = "macos")]
@@ -99,6 +100,7 @@ enum AuxPanel {
     Vault,
     Followers,
     Palette,
+    Accounts,
 }
 
 #[derive(Deserialize)]
@@ -108,7 +110,12 @@ enum Action {
     Explore,
     Reels,
     Direct,
+    Stories,
+    IgSearch,
+    IgNotifications,
+    ViewerProfile,
     Back,
+    Forward,
     Reload,
     Settings,
     Done,
@@ -626,6 +633,64 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         }
                         Ok(())
                     }
+                    Action::Forward if !lock.is_locked() => {
+                        if let Some(view) = browser.as_ref() {
+                            let _ = view.evaluate_script("history.forward()");
+                        }
+                        Ok(())
+                    }
+                    Action::Stories if !lock.is_locked() => {
+                        if options.is_demo {
+                            dispatch_to_browser(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &RustCommand::NavigateTab {
+                                    tab: "stories".to_owned(),
+                                },
+                            );
+                        } else {
+                            dispatch_to_browser(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &RustCommand::OpenStories,
+                            );
+                        }
+                        Ok(())
+                    }
+                    Action::IgSearch if !lock.is_locked() => {
+                        dispatch_to_browser(
+                            browser.as_ref(),
+                            &extra.browser_nonce,
+                            &RustCommand::ToggleIgSearch,
+                        );
+                        Ok(())
+                    }
+                    Action::IgNotifications if !lock.is_locked() => {
+                        dispatch_to_browser(
+                            browser.as_ref(),
+                            &extra.browser_nonce,
+                            &RustCommand::ToggleIgNotifications,
+                        );
+                        Ok(())
+                    }
+                    Action::ViewerProfile if !lock.is_locked() => {
+                        if options.is_demo {
+                            dispatch_to_browser(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &RustCommand::NavigateTab {
+                                    tab: "profile".to_owned(),
+                                },
+                            );
+                        } else {
+                            dispatch_to_browser(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &RustCommand::OpenViewerProfile,
+                            );
+                        }
+                        Ok(())
+                    }
                     _ => apply_action(
                         action,
                         &mut options.config,
@@ -914,7 +979,12 @@ fn apply_action(
             extra.panel = None;
             *settings = false;
         }
-        Action::MarkRead
+        Action::Stories
+        | Action::IgSearch
+        | Action::IgNotifications
+        | Action::ViewerProfile
+        | Action::Forward
+        | Action::MarkRead
         | Action::ImportFollowers
         | Action::ExportPreferences { .. }
         | Action::ImportPreferences { .. } => (),
@@ -1701,21 +1771,20 @@ fn build_tray(proxy: EventLoopProxy<DesktopEvent>) -> anyhow::Result<TrayIcon> {
         .map_err(Into::into)
 }
 
-fn view_bounds(window: &Window, panel: bool) -> (Rect, Rect) {
+fn view_bounds(window: &Window, _panel: bool) -> (Rect, Rect) {
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
-    let height = if panel {
-        size.height
-    } else {
-        TOOLBAR_HEIGHT.min(size.height)
-    };
     (
         Rect {
             position: LogicalPosition::new(0.0, 0.0).into(),
-            size: LogicalSize::new(size.width, height).into(),
+            size: LogicalSize::new(size.width.max(1.0), size.height.max(1.0)).into(),
         },
         Rect {
-            position: LogicalPosition::new(0.0, TOOLBAR_HEIGHT).into(),
-            size: LogicalSize::new(size.width, (size.height - TOOLBAR_HEIGHT).max(1.0)).into(),
+            position: LogicalPosition::new(RAIL_WIDTH, TOOLBAR_HEIGHT).into(),
+            size: LogicalSize::new(
+                (size.width - RAIL_WIDTH).max(1.0),
+                (size.height - TOOLBAR_HEIGHT).max(1.0),
+            )
+            .into(),
         },
     )
 }
@@ -2232,12 +2301,32 @@ fn render_shell(
             .unwrap_or(p);
         serde_json::json!({ "path": p, "name": name })
     });
+    let active_label = config
+        .active_account()
+        .map(|a| {
+            if a.username_hint.trim().is_empty() {
+                if config.language == Language::En && a.display_name == "Principal" {
+                    "Primary".to_owned()
+                } else {
+                    a.display_name.clone()
+                }
+            } else {
+                format!("@{}", a.username_hint)
+            }
+        })
+        .unwrap_or_else(|| {
+            if config.language == Language::En {
+                "Primary".to_owned()
+            } else {
+                "Principal".to_owned()
+            }
+        });
     let state = serde_json::json!({
         "panel": panel, "locked": lock.is_locked(), "lockEnabled": lock.is_enabled(),
         "method": lock.method(), "minutes": lock.auto_lock_minutes(), "demo": options.is_demo,
         "privacy": features::privacy_options(config), "safeMode": options.safe_mode,
         "selectedChat": extra.selected_chat, "downloadsOpen": extra.downloads, "downloads": downloads,
-        "accounts": accounts, "active": config.active_account_id, "error": error,
+        "accounts": accounts, "active": config.active_account_id, "activeLabel": active_label, "error": error,
         "auxPanel": extra.panel, "vault": vault, "followers": followers,
         "manualRead": config.ghost_direct && config.manual_mark_read && !options.safe_mode && !options.is_demo,
         "ghostActive": config.ghost_story || config.ghost_direct || config.ghost_live,
