@@ -1,4 +1,4 @@
-//! Full `pt-BR` (default) and `en` localization tables for InstaFast Plus.
+//! Korean (default), Portuguese, and English localization tables for InstaFast Plus.
 //!
 //! Covers GTK4 UI labels, navigation tabs, drawers, App Lock & biometric prompts,
 //! all 8 feature groups, and injected WebView UI strings.
@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use crate::core::config::Language;
 
 /// Detects the preferred interface language from environment variables
-/// (`LC_ALL`, `LC_MESSAGES`, `LANG`), defaulting to `pt-BR`.
+/// (`LC_ALL`, `LC_MESSAGES`, `LANG`), defaulting to Korean.
 pub fn detect_system_language() -> Language {
     for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(val) = std::env::var(var)
@@ -21,7 +21,7 @@ pub fn detect_system_language() -> Language {
 }
 
 /// Maps a POSIX or BCP-47 locale tag (e.g. `"pt_BR.UTF-8"`, `"en-US"`) to a
-/// supported [`Language`], defaulting to `pt-BR`.
+/// supported [`Language`], defaulting to Korean.
 pub fn detect_language_from_tag(tag: &str) -> Language {
     let lower = tag.trim().to_ascii_lowercase();
     if lower.starts_with("ko") {
@@ -29,7 +29,7 @@ pub fn detect_language_from_tag(tag: &str) -> Language {
     } else if lower.starts_with("en") {
         Language::En
     } else {
-        Language::PtBr
+        Language::Ko
     }
 }
 
