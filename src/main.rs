@@ -4,9 +4,8 @@ use clap::Parser;
 #[cfg(target_os = "linux")]
 use gtk4::prelude::*;
 use instafast_plus::core::accounts::switch_account;
-use instafast_plus::core::config::{AppConfig, ConfigStore};
+use instafast_plus::core::config::{AppConfig, ConfigStore, Language};
 use instafast_plus::core::crypto::load_or_create_vault_key;
-use instafast_plus::core::i18n::detect_system_language;
 use instafast_plus::core::instance::{self, AcquireOutcome, InstanceCommand};
 use instafast_plus::core::paths::AppPaths;
 use instafast_plus::ui::LaunchOptions;
@@ -138,7 +137,7 @@ fn launch() -> anyhow::Result<()> {
         config_store.load()
     } else {
         AppConfig {
-            language: detect_system_language(),
+            language: Language::Ko,
             download_dir: paths.default_download_dir(),
             ..Default::default()
         }
