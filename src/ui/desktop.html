@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="ko">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>InstaFast Plus</title>
@@ -19,7 +19,7 @@
     --danger: #ff4d6d;
     --ig-grad: linear-gradient(45deg, #833ab4 0%, #c13584 25%, #e1306c 50%, #f77737 75%, #fcaf45 100%);
     color-scheme: dark;
-    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "맑은 고딕", "Noto Sans KR", Roboto, sans-serif;
   }
   body.light {
     --bg: #ffffff;
@@ -256,7 +256,7 @@
   </button>
 
   <div class="if-rail-spacer"></div>
-  <span class="if-rail-counter">0 ads</span>
+  <span class="if-rail-counter" data-label="광고 0개|0 ads">광고 0개</span>
 
   <button type="button" class="if-rail-btn" id="rail-ghost-btn" data-action="toggle_ghost" data-tip="Modo Fantasma|Ghost Mode">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c-4.2 0-7.2 3.1-7.2 7.4v9.6l2.4-1.8 2.4 1.8 2.4-1.8 2.4 1.8 2.4-1.8 2.4 1.8v-9.6c0-4.3-3-7.4-7.2-7.4Z"/><circle cx="9.6" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="14.4" cy="10.5" r="1" fill="currentColor" stroke="none"/></svg>
@@ -295,7 +295,7 @@
   </button>
 
   <div class="if-right-group">
-    <span id="demo-pill" class="if-demo-pill" hidden>DEMO</span>
+    <span id="demo-pill" class="if-demo-pill" data-label="데모|DEMO" hidden></span>
     <span id="recent-dl" class="if-recent-dl" hidden>
       <span id="recent-dl-name" class="if-recent-dl-name"></span>
       <button type="button" id="recent-dl-open" class="if-mini-btn primary" data-label="Abrir conteúdo|Open file"></button>
