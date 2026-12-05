@@ -13,7 +13,7 @@ use crate::core::url_cleaner::{clean_url, is_instagram_internal_url, is_safe_ext
 use crate::ipc::{JsEnvelope, JsEvent, NavSection, RustCommand};
 use crate::mods::{CompiledWebMods, compile_all, compile_rust_command_js, demo_sandbox, themes};
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, Orientation};
+use gtk4::{Align, Box as GtkBox, Orientation, glib};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use webkit6::prelude::*;
@@ -602,6 +602,39 @@ fn build_account_view_set(
     let palette = themes::resolve_palette(config);
     if let Ok(rgba) = gdk4::RGBA::parse(&palette.window) {
         webview.set_background_color(&rgba);
+    }
+
+    // Auto-recover when the web process dies. WebKitGTK's GStreamer MSE stack
+    // has known crashes (e.g. SourceBufferPrivateGStreamer ->
+    // MediaPlayerPrivateGStreamerMSE::emitStreams, upstream bug 260455 family)
+    // triggered by Instagram's Reels/video player; without this handler the
+    // webview is left frozen and unclickable. Mirrors Epiphany's reload model,
+    // with a backoff so a crash loop cannot spin.
+    {
+        let wv_weak = webview.downgrade();
+        let crash_count = Rc::new(std::cell::Cell::new(0u32));
+        let reset_counter = Rc::clone(&crash_count);
+        webview.connect_web_process_terminated(move |_, reason| {
+            let reset_counter = reset_counter.clone();
+            let count = crash_count.get().saturating_add(1);
+            crash_count.set(count);
+            let delay_ms: u64 = if count > 3 { 5_000 } else { 400 };
+            log::warn!(
+                "webkit web process terminated (reason {reason:?}, count {count}); reloading in {delay_ms}ms"
+            );
+            let Some(wv) = wv_weak.upgrade() else {
+                return;
+            };
+            glib::timeout_add_local_once(
+                std::time::Duration::from_millis(delay_ms),
+                move || {
+                    wv.reload();
+                },
+            );
+            glib::timeout_add_local_once(std::time::Duration::from_secs(60), move || {
+                reset_counter.set(0);
+            });
+        });
     }
 
     // Intercept ONLY explicit user-clicked external links when `open_links_external` is enabled.
