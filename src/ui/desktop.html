@@ -557,6 +557,7 @@
 
 <script>
   const el = id => document.getElementById(id);
+  const koLabels = {"Home (Feed)":"홈(피드)","Direct (Messages)":"다이렉트(메시지)","Stories":"스토리","Search":"검색","Notifications":"알림","Followers & Unfollow Tracker":"팔로워 및 언팔로우 추적기","Downloads":"다운로드","My Profile":"내 프로필","Isolated Accounts":"분리된 계정","Ghost Mode":"고스트 모드","Toggle theme":"테마 전환","Lock":"잠금","Settings":"설정","Vault (Anti-Delete & View-Once)":"보관함(메시지 삭제 방지 및 1회 보기)","Back":"뒤로","Forward":"앞으로","Reload":"새로고침","Search profiles or commands...":"프로필 또는 명령 검색...","Open file":"파일 열기","Open folder":"폴더 열기","Send read receipt":"읽음 표시 보내기","Toggle Ghost Mode":"고스트 모드 전환","Manage isolated accounts":"분리된 계정 관리","Unlock InstaFast Plus":"InstaFast Plus 잠금 해제","Enter nodes 0–8 separated by hyphens.":"0~8 사이 숫자를 하이픈(-)으로 구분해 입력하세요.","Unlock":"잠금 해제","Close":"닫기","Extract MP3 audio":"MP3 오디오 추출","Combine video and audio":"동영상과 오디오 합치기","Vault":"보관함","Preserved deleted messages (Anti-Delete)":"보존된 삭제 메시지(메시지 삭제 방지)","View-Once captures":"1회 보기 저장 항목","Encrypted preferences backup":"암호화된 설정 백업","Backup password":"백업 비밀번호","Confirm password":"비밀번호 확인","Export preferences":"설정 내보내기","Choose backup and import preferences":"백업 파일 선택 및 설정 가져오기","Live sync":"실시간 동기화","Cancel sync":"동기화 취소","Import Instagram JSON":"Instagram JSON 가져오기","Check block or deleted account":"차단 또는 삭제된 계정 확인","Check":"확인","Not following back":"맞팔하지 않는 계정","Batch unfollow (20)":"일괄 언팔로우(20개)","Pause":"일시 중지","Resume":"재개","Stop":"중지","Changes in local history":"로컬 기록 변경 사항","Search profiles and commands (Ctrl+K)":"프로필 및 명령 검색(Ctrl+K)","Search Instagram @username":"Instagram @사용자 이름 검색","Open profile":"프로필 열기","Home":"홈","Explore":"탐색","Block checker":"차단 확인","Log out":"로그아웃","Active profile":"활성 프로필","Remove profile":"프로필 삭제","New profile name":"새 프로필 이름","Add profile":"프로필 추가","Ghost Mode and ads":"고스트 모드 및 광고","Safe mode is active. Restart without --safe-mode to apply these filters.":"안전 모드가 활성화되어 있습니다. 필터를 적용하려면 --safe-mode 옵션 없이 다시 시작하세요.","Hide story views":"스토리 조회 기록 숨기기","Hide live presence":"라이브 참여 상태 숨기기","Suppress Direct read receipts":"다이렉트 읽음 표시 차단","Allow manual read receipts":"읽음 표시 수동 전송 허용","Include available Story audio":"스토리에서 사용 가능한 오디오 포함","Hide typing":"입력 중 표시 숨기기","Hide online status":"온라인 상태 숨기기","Hide last activity":"최근 활동 시간 숨기기","Filter feed ads":"피드 광고 필터링","Filter story ads":"스토리 광고 필터링","Filter Reel ads":"릴스 광고 필터링","Filter shopping ads":"쇼핑 광고 필터링","Hide sponsored posts":"스폰서 게시물 숨기기","Save filters":"필터 저장","Conversation protection":"대화 보호","Direct thread URL or ID":"다이렉트 대화 URL 또는 ID","Action":"작업","Open with credential":"인증 정보로 열기","Hide conversation":"대화 숨기기","Lock conversation":"대화 잠그기","Remove protection":"보호 해제","Credential to open or change a protected conversation":"보호된 대화를 열거나 변경하기 위한 인증 정보","Apply":"적용","Separate password for conversations":"대화 전용 비밀번호","Current credential (if configured)":"현재 인증 정보(설정된 경우)","New password":"새 비밀번호","Save password":"비밀번호 저장","App Lock":"앱 잠금","Current credential":"현재 인증 정보","Method":"방식","Password":"비밀번호","New credential":"새 인증 정보","Confirm credential":"인증 정보 확인","Lock after minutes of inactivity (0 for manual)":"비활성 상태 후 잠금 시간(분, 0은 수동 잠금)","Save App Lock":"앱 잠금 저장","Disable App Lock":"앱 잠금 해제","Tray":"시스템 트레이","Hide on window close":"창을 닫을 때 트레이로 최소화","Start in the tray":"트레이에서 시작","Save tray settings":"트레이 설정 저장"};
   const send = (action, fields = {}) => window.ipc.postMessage(JSON.stringify({ action, ...fields }));
   const form = (id, action, transform = data => data) => {
     el(id).addEventListener('submit', event => {
@@ -610,13 +611,15 @@
   let previous;
   function render(state) {
     const english = state.lang === 'en';
+    const korean = state.lang === 'ko';
+    const localized = raw => { const parts = raw.split('|'); return korean ? (koLabels[parts[1]] || parts[0]) : (parts[Number(english)] || parts[0]); };
     document.documentElement.lang = state.lang;
     document.body.classList.toggle('light', state.darkTheme === false);
     document.querySelectorAll('[data-label]').forEach(node => {
-      node.textContent = node.dataset.label.split('|')[Number(english)];
+      node.textContent = localized(node.dataset.label);
     });
     document.querySelectorAll('[data-tip]').forEach(node => {
-      node.title = node.dataset.tip.split('|')[Number(english)];
+      node.title = localized(node.dataset.tip);
     });
     document.querySelector('main.if-overlay').hidden = !state.panel;
     el('unlock').hidden = !state.locked;
@@ -625,8 +628,8 @@
     el('demo-pill').hidden = !state.demo;
     el('ghost-btn').classList.toggle('ghost-on', !!state.ghostActive);
     el('rail-ghost-btn').classList.toggle('active', !!state.ghostActive);
-    el('ghost-top-lbl').textContent = state.ghostActive ? (english ? 'Ghost' : 'Fantasma') : 'Normal';
-    el('account-pill-lbl').textContent = state.activeLabel || (english ? 'Primary' : 'Principal');
+    el('ghost-top-lbl').textContent = state.ghostActive ? (korean ? '고스트' : (english ? 'Ghost' : 'Fantasma')) : (korean ? '일반' : 'Normal');
+    el('account-pill-lbl').textContent = state.activeLabel || (korean ? '기본 계정' : (english ? 'Primary' : 'Principal'));
     el('rail-lock-btn').hidden = !state.lockEnabled;
     if (state.recentDownload) {
       el('recent-dl').hidden = false;
@@ -641,7 +644,7 @@
     }
     if (state.vault) {
       el('cipher').textContent = state.vault.cipher ? 'SQLCipher ' + state.vault.cipher : 'SQLCipher';
-      el('vault-records').textContent = (english ? 'Existing archive records: ' : 'Registros no arquivo: ') + (state.vault.records ?? '—');
+      el('vault-records').textContent = (korean ? '기존 보관 기록: ' : (english ? 'Existing archive records: ' : 'Registros no arquivo: ')) + (state.vault.records ?? '—');
       const delItems = (state.vault.deleted || []).map(m => {
         const li = document.createElement('li');
         li.textContent = (m.sender || '?') + ': ' + (m.text || (m.media_url ? '[Media]' : ''));
@@ -657,7 +660,7 @@
           const openBtn = document.createElement('button');
           openBtn.type = 'button';
           openBtn.className = 'if-mini-btn';
-          openBtn.textContent = english ? 'Open' : 'Abrir';
+          openBtn.textContent = korean ? '열기' : (english ? 'Open' : 'Abrir');
           openBtn.onclick = () => send('open_file', { path: v.local_path });
           li.append(openBtn);
         }
@@ -668,9 +671,9 @@
     if (state.followers) {
       const counts = state.followers.overview || {};
       el('follower-counts').textContent = [
-        [english ? 'Followers' : 'Seguidores', counts.followers_count],
-        [english ? 'Following' : 'Seguindo', counts.following_count],
-        [english ? 'Non-reciprocal' : 'Não recíprocos', counts.non_reciprocal_count]
+        [korean ? '팔로워' : (english ? 'Followers' : 'Seguidores'), counts.followers_count],
+        [korean ? '팔로잉' : (english ? 'Following' : 'Seguindo'), counts.following_count],
+        [korean ? '맞팔하지 않음' : (english ? 'Non-reciprocal' : 'Não recíprocos'), counts.non_reciprocal_count]
       ].map(([label, count]) => label + ' · ' + (count ?? '—')).join('   ');
       el('follower-sync-status').textContent = state.followers.syncStatus || '';
       el('unfollow-status').textContent = state.followers.unfollowStatus || '';
@@ -689,7 +692,7 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'if-mini-btn';
-        btn.textContent = english ? 'Unfollow' : 'Deixar de seguir';
+        btn.textContent = korean ? '언팔로우' : (english ? 'Unfollow' : 'Deixar de seguir');
         btn.onclick = () => send('start_unfollow', { usernames: [name] });
         li.append(span, btn);
         return li;
@@ -718,14 +721,14 @@
     el('safe-mode').hidden = !state.safeMode;
     el('chats').hidden = state.demo;
     if (state.downloadsOpen) {
-      const statuses = english ? ['Queued','In progress','Completed','Failed','Cancelled'] :
-        ['Na fila','Baixando','Concluído','Falhou','Cancelado'];
+      const statuses = korean ? ['대기 중','진행 중','완료','실패','취소됨'] : (english ? ['Queued','In progress','Completed','Failed','Cancelled'] :
+        ['Na fila','Baixando','Concluído','Falhou','Cancelado']);
       const keys = ['queued','in_progress','completed','failed','cancelled'];
       const entries = state.downloads.map(item => {
         const li = document.createElement('li');
         const txt = document.createElement('span');
         txt.textContent = (item.file || item.kind) + ' · ' + (statuses[keys.indexOf(item.status)] || item.status) +
-          (item.message === 'FFmpeg' ? (english ? ' · FFmpeg required' : ' · Requer FFmpeg') : '');
+          (item.message === 'FFmpeg' ? (korean ? ' · FFmpeg 필요' : (english ? ' · FFmpeg required' : ' · Requer FFmpeg')) : '');
         li.append(txt);
         const actions = document.createElement('span');
         actions.style.display = 'inline-flex';
@@ -734,12 +737,12 @@
           const openF = document.createElement('button');
           openF.type = 'button';
           openF.className = 'if-mini-btn primary';
-          openF.textContent = english ? 'Open file' : 'Abrir conteúdo';
+          openF.textContent = korean ? '파일 열기' : (english ? 'Open file' : 'Abrir conteúdo');
           openF.onclick = () => send('open_file', { path: item.path });
           const openD = document.createElement('button');
           openD.type = 'button';
           openD.className = 'if-mini-btn';
-          openD.textContent = english ? 'Open folder' : 'Abrir local';
+          openD.textContent = korean ? '폴더 열기' : (english ? 'Open folder' : 'Abrir local');
           openD.onclick = () => send('open_folder', { path: item.path });
           actions.append(openF, openD);
         }
@@ -748,7 +751,7 @@
           const cancel = document.createElement('button');
           cancel.type = 'button';
           cancel.className = 'if-mini-btn';
-          cancel.textContent = english ? 'Cancel' : 'Cancelar';
+          cancel.textContent = korean ? '취소' : (english ? 'Cancel' : 'Cancelar');
           cancel.onclick = () => send('cancel_media', { id: item.id });
           actions.append(cancel);
         }
@@ -757,7 +760,7 @@
       });
       if (!entries.length) {
         const li = document.createElement('li');
-        li.textContent = english ? 'No downloads in this profile.' : 'Nenhum download neste perfil.';
+        li.textContent = korean ? '이 프로필에 다운로드 항목이 없습니다.' : (english ? 'No downloads in this profile.' : 'Nenhum download neste perfil.');
         entries.push(li);
       }
       el('download-items').replaceChildren(...entries);
@@ -779,7 +782,7 @@
       .forEach(button => button.hidden = state.demo);
     el('error').textContent = state.error;
     el('error').hidden = !state.error;
-    el('secret-label').textContent = state.method === 'pin' ? 'PIN' : (english ? 'Password or pattern' : 'Senha ou padrão');
+    el('secret-label').textContent = state.method === 'pin' ? 'PIN' : (korean ? '비밀번호 또는 패턴' : (english ? 'Password or pattern' : 'Senha ou padrão'));
     el('pattern').hidden = state.method !== 'pattern';
     el('current').hidden = !state.lockEnabled;
     el('disable').hidden = !state.lockEnabled;
