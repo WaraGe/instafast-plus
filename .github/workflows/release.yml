@@ -20,26 +20,23 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: feature/korean-localization
       - uses: dtolnay/rust-toolchain@stable
       - name: Run tests
         run: cargo test --locked
       - name: Build release binary
         run: cargo build --release --locked
-      - name: Package Windows zip
+      - name: Package single Windows ZIP
         shell: pwsh
-        env:
-          TAG: ${{ github.run_number }}
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
-          $name = "instafast-plus-$version-ko-windows-x86_64"
+          $name = "InstaFast-Plus-$version-Korean-Windows-x64"
           New-Item -Path "dist/$name" -ItemType Directory -Force | Out-Null
           Copy-Item target/release/instafast-plus.exe, README.md, LICENSE "dist/$name/"
           Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip" -Force
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-x86_64
-          path: dist/*.zip
-          retention-days: 30
+          if (-not (Test-Path "dist/$name.zip")) { throw "ZIP package was not created." }
+          Write-Host "Release asset: dist/$name.zip"
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -48,8 +45,10 @@ jobs:
           body: |
             Korean-localized Windows x64 build.
             Built automatically from the feature/korean-localization branch.
+            The ZIP contains the Windows executable and required documentation directly (no nested ZIP).
           files: dist/*.zip
           draft: false
           prerelease: false
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
