@@ -193,7 +193,11 @@ mod tests {
         assert!(compiled.js_end.contains("view-once-header-pill"));
         assert!(compiled.js_end.contains("requestViewOnceOpen"));
         assert!(compiled.js_end.contains("requestViewOnceResolve"));
-        assert!(compiled.js_end.contains("characterData: true"));
+        // The MutationObserver intentionally omits characterData: observing text
+        // mutations on document.body caused permanent runPass storms on
+        // Reels/Stories/typing indicators (heap churn + main-loop stalls).
+        assert!(compiled.js_end.contains("subtree: true"));
+        assert!(!compiled.js_end.contains("characterData: true"));
         assert!(compiled.js_end.contains("Escape"));
     }
 
