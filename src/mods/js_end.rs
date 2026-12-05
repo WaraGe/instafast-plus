@@ -5893,9 +5893,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
   function findNativeInstagramSidebar() {{
     if (IS_DEMO_SANDBOX) return null;
-    if (cachedNativeSidebar && document.contains(cachedNativeSidebar)) {{
+    if (cachedNativeSidebar && document.contains(cachedNativeSidebar) &&
+        cachedNativeSidebar.querySelector('a[href*="/direct/inbox"]') &&
+        cachedNativeSidebar.querySelector('a[href*="/reels"], a[href="/"]')) {{
       return cachedNativeSidebar;
     }}
+    cachedNativeSidebar = null;
     const directLink = document.querySelector('a[href*="/direct/inbox"]');
     const reelsLink = document.querySelector('a[href*="/reels"]');
     const homeLink = document.querySelector('a[href="/"]');
@@ -5959,7 +5962,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
   }}
 
   function findSidebarNavButton(kind) {{
-    const scope = findNativeInstagramSidebar() || document;
+    const sidebar = findNativeInstagramSidebar();
+    // A feed/DM link is not evidence of the signed-in viewer.
+    if (kind === "profile" && !sidebar) return null;
+    const scope = sidebar || document;
     if (kind === "search") {{
       const svg = scope.querySelector('svg[aria-label*="Pesquis"], svg[aria-label*="Search"]');
       if (svg) return svg.closest('a, button, div[role="button"]');
@@ -5990,6 +5996,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     }}
     if (kind === "profile") {{
       const links = scope.querySelectorAll('a[href^="/"]');
+      const candidates = [];
+      const labeled = [];
       for (let i = 0; i < links.length; i++) {{
         const a = links[i];
         const href = (a.getAttribute("href") || "").split("?")[0];
@@ -5997,9 +6005,13 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         if (!m) continue;
         const uname = m[1];
         if (IG_RESERVED_PATHS.has(uname.toLowerCase())) continue;
-        if (a.querySelector("img")) return a;
+        const label = [a.getAttribute("aria-label"), a.getAttribute("title"), a.textContent]
+          .some(function (text) {{ return /^(?:profile|perfil)$/i.test((text || "").trim()); }});
+        if (label) labeled.push(a);
+        if (a.querySelector("img")) candidates.push(a);
       }}
-      return null;
+      if (labeled.length) return labeled.length === 1 ? labeled[0] : null;
+      return candidates.length === 1 ? candidates[0] : null;
     }}
     return null;
   }}

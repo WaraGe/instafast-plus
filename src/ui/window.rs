@@ -1572,32 +1572,40 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                         avatar_url,
                     } => {
                         let clean_user = username.trim().trim_start_matches('@').to_owned();
-                        let first_viewer_seen = viewer_user_c.borrow().is_none();
-                        if !clean_user.is_empty() {
-                            *viewer_user_c.borrow_mut() = Some(clean_user);
+                        if clean_user.is_empty() {
+                            continue;
                         }
+                        let first_viewer_seen = viewer_user_c.borrow().is_none();
+                        let viewer_changed = viewer_user_c.borrow().as_deref() != Some(&clean_user);
+                        *viewer_user_c.borrow_mut() = Some(clean_user.clone());
                         if first_viewer_seen {
                             hydrate_anti_delete_into_webview(&vault_c, &wv, &account_id);
                         }
-                        if let Some(url) = avatar_url
+                        let url = avatar_url
                             .as_deref()
                             .map(str::trim)
                             .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
-                            .map(str::to_owned)
-                        {
-                            let already = viewer_avatar_c.borrow().as_deref() == Some(url.as_str());
-                            if !already {
-                                *viewer_avatar_c.borrow_mut() = Some(url.clone());
+                            .map(str::to_owned);
+                        let avatar_changed = *viewer_avatar_c.borrow() != url;
+                        if viewer_changed || avatar_changed {
+                            *viewer_avatar_c.borrow_mut() = url.clone();
+                            rail_c.set_profile_avatar(None);
+                            if let Some(url) = url {
                                 let proxy = active_account_proxy(&c);
                                 let (av_tx, av_rx) = async_channel::bounded::<Vec<u8>>(1);
+                                let requested_url = url.clone();
                                 rt.spawn(async move {
-                                    if let Ok(bytes) = fetch_avatar_bytes(&url, proxy.as_ref()).await {
+                                    if let Ok(bytes) = fetch_avatar_bytes(&requested_url, proxy.as_ref()).await {
                                         let _ = av_tx.send(bytes).await;
                                     }
                                 });
                                 let rail_av = rail_c.clone();
+                                let current_user = viewer_user_c.clone();
+                                let current_avatar = viewer_avatar_c.clone();
                                 glib::MainContext::default().spawn_local(async move {
                                     if let Ok(bytes) = av_rx.recv().await
+                                        && current_user.borrow().as_deref() == Some(clean_user.as_str())
+                                        && current_avatar.borrow().as_deref() == Some(url.as_str())
                                         && let Some(tex) = build_circular_avatar_texture(&bytes, 52)
                                     {
                                         rail_av.set_profile_avatar(Some(&tex));
