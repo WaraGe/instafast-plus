@@ -6,6 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use crate::core::config::Language;
+use crate::core::i18n::tr;
+
 #[cfg(all(unix, not(target_os = "macos")))]
 use notify_rust::Hint;
 use notify_rust::{Notification, Timeout};
@@ -58,6 +61,7 @@ pub struct NotificationPrivacy {
     pub hide_sender: bool,
     pub hide_preview: bool,
     pub mute_sound: bool,
+    pub language: Language,
 }
 
 impl Default for NotificationPrivacy {
@@ -67,6 +71,7 @@ impl Default for NotificationPrivacy {
             hide_sender: false,
             hide_preview: false,
             mute_sound: false,
+            language: Language::PtBr,
         }
     }
 }
@@ -120,14 +125,39 @@ pub fn format_notification(
     let category = input.kind.freedesktop_category();
     let suppress_sound = privacy.mute_sound;
 
+    let lang = privacy.language;
     if is_locked {
         let locked_body = match input.kind {
-            NotificationKind::DirectMessage => "Nova mensagem",
-            NotificationKind::AntiDelete => "Mensagem preservada no Cofre",
-            NotificationKind::ViewOnceCaptured => "Mídia de visualização única salva",
-            NotificationKind::DownloadComplete => "Download concluído",
-            NotificationKind::UnfollowDetected => "Atualização de seguidores",
-            NotificationKind::System => "Nova notificação",
+            NotificationKind::DirectMessage => {
+                tr(lang, "Nova mensagem", "New message")
+            }
+            NotificationKind::AntiDelete => {
+                tr(
+                    lang,
+                    "Mensagem preservada no Cofre",
+                    "Message preserved in the Vault",
+                )
+            }
+            NotificationKind::ViewOnceCaptured => {
+                tr(
+                    lang,
+                    "Mídia de visualização única salva",
+                    "View-once media saved",
+                )
+            }
+            NotificationKind::DownloadComplete => {
+                tr(lang, "Download concluído", "Download completed")
+            }
+            NotificationKind::UnfollowDetected => {
+                tr(
+                    lang,
+                    "Atualização de seguidores",
+                    "Follower update",
+                )
+            }
+            NotificationKind::System => {
+                tr(lang, "Nova notificação", "New notification")
+            }
         };
         return FormattedNotification {
             title: APP_NOTIFICATION_NAME.to_string(),
@@ -148,12 +178,32 @@ pub fn format_notification(
     };
 
     let hidden_body = match input.kind {
-        NotificationKind::DirectMessage => "Nova mensagem no Direct",
-        NotificationKind::AntiDelete => "Mensagem apagada preservada",
-        NotificationKind::ViewOnceCaptured => "Mídia temporária arquivada",
-        NotificationKind::DownloadComplete => "Download concluído",
-        NotificationKind::UnfollowDetected => "Alguém deixou de seguir você",
-        NotificationKind::System => "Nova notificação",
+        NotificationKind::DirectMessage => {
+            tr(lang, "Nova mensagem no Direct", "New Direct message")
+        }
+        NotificationKind::AntiDelete => {
+            tr(
+                lang,
+                "Mensagem apagada preservada",
+                "Deleted message preserved",
+            )
+        }
+        NotificationKind::ViewOnceCaptured => {
+            tr(lang, "Mídia temporária arquivada", "Temporary media archived")
+        }
+        NotificationKind::DownloadComplete => {
+            tr(lang, "Download concluído", "Download completed")
+        }
+        NotificationKind::UnfollowDetected => {
+            tr(
+                lang,
+                "Alguém deixou de seguir você",
+                "Someone unfollowed you",
+            )
+        }
+        NotificationKind::System => {
+            tr(lang, "Nova notificação", "New notification")
+        }
     };
 
     let body = if privacy.hide_preview || body_clean.is_empty() {
@@ -176,6 +226,7 @@ pub struct Notifier {
     throttle_window: RwLock<Duration>,
     dry_run: AtomicBool,
     recent_log: Mutex<Vec<FormattedNotification>>,
+    language: RwLock<Language>,
 }
 
 impl Default for Notifier {
@@ -195,7 +246,19 @@ impl Notifier {
             throttle_window: RwLock::new(window),
             dry_run: AtomicBool::new(false),
             recent_log: Mutex::new(Vec::new()),
+            language: RwLock::new(Language::PtBr),
         }
+    }
+
+    /// Sets the language used for privacy-masked notification text.
+    pub fn set_language(&self, language: Language) {
+        if let Ok(mut guard) = self.language.write() {
+            *guard = language;
+        }
+    }
+
+    fn language(&self) -> Language {
+        self.language.read().map(|g| *g).unwrap_or(Language::PtBr)
     }
 
     /// Enables dry-run mode (records formatted notifications without invoking D-Bus).
@@ -276,7 +339,9 @@ impl Notifier {
             map.insert(key, now);
         }
 
-        let formatted = format_notification(input, privacy, is_locked);
+        let mut effective_privacy = privacy.clone();
+        effective_privacy.language = self.language();
+        let formatted = format_notification(input, &effective_privacy, is_locked);
         self.record_recent(formatted.clone());
 
         if !self.dry_run.load(Ordering::Relaxed) {
@@ -371,6 +436,7 @@ mod tests {
                 hide_sender: true,
                 hide_preview: true,
                 mute_sound: true,
+                ..Default::default()
             },
             false,
         );

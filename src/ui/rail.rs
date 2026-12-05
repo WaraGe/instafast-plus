@@ -6,6 +6,7 @@
 //! native Instagram Search & Notifications triggers, and live theme recoloring.
 
 use crate::core::config::AppConfig;
+use crate::core::i18n::tr;
 use crate::ipc::{HudCounters, NavSection, UiAction};
 use crate::mods::themes;
 use crate::ui::icons::{IconName, make_icon_image, update_icon_image};
@@ -58,7 +59,6 @@ pub struct NavRail {
 
 impl NavRail {
     pub fn build(config: &AppConfig, action_tx: async_channel::Sender<UiAction>) -> Self {
-        let is_en = config.language == crate::core::config::Language::En;
         let palette = themes::resolve_palette(config);
         let fg_color = palette.text.clone();
         let accent_color = palette.accent.clone();
@@ -89,34 +89,35 @@ impl NavRail {
             Rc::new(RefCell::new(HashMap::new()));
 
         // Primary Instagram navigation items
+        let lang = config.language;
         let primary_items = [
             (
                 NavSection::Feed,
                 IconName::HomeOutline,
                 IconName::HomeFilled,
-                if is_en { "Home" } else { "Início" },
-                if is_en { "Home (Feed)" } else { "Início (Feed)" },
+                tr(lang, "Início", "Home"),
+                tr(lang, "Início (Feed)", "Home (Feed)"),
             ),
             (
                 NavSection::Reels,
                 IconName::ReelsOutline,
                 IconName::ReelsFilled,
-                "Reels",
-                "Reels",
+                tr(lang, "Reels", "Reels"),
+                tr(lang, "Reels", "Reels"),
             ),
             (
                 NavSection::Direct,
                 IconName::DirectOutline,
                 IconName::DirectFilled,
-                if is_en { "Messages" } else { "Mensagens" },
-                if is_en { "Direct (Messages)" } else { "Direct (Mensagens)" },
+                tr(lang, "Mensagens", "Messages"),
+                tr(lang, "Direct (Mensagens)", "Direct (Messages)"),
             ),
             (
                 NavSection::Stories,
                 IconName::StoriesRing,
                 IconName::StoriesRing,
-                "Stories",
-                if is_en { "Open Stories" } else { "Abrir Stories" },
+                tr(lang, "Stories", "Stories"),
+                tr(lang, "Abrir Stories", "Open Stories"),
             ),
         ];
 
@@ -139,12 +140,8 @@ impl NavRail {
         let search_img = make_icon_image(IconName::Search, ICON_SIZE, &fg_color);
         let (search_btn, search_rev) = make_action_row(
             &search_img,
-            if is_en { "Search" } else { "Pesquisar" },
-            if is_en {
-                "Search Instagram profiles"
-            } else {
-                "Pesquisar perfis no Instagram"
-            },
+            tr(lang, "Pesquisar", "Search"),
+            tr(lang, "Pesquisar perfis no Instagram", "Search Instagram profiles"),
             false,
             {
                 let tx = action_tx.clone();
@@ -161,12 +158,8 @@ impl NavRail {
             NavSection::Notifications,
             IconName::HeartOutline,
             IconName::HeartFilled,
-            if is_en { "Notifications" } else { "Notificações" },
-            if is_en {
-                "Instagram Notifications"
-            } else {
-                "Notificações do Instagram"
-            },
+            tr(lang, "Notificações", "Notifications"),
+            tr(lang, "Notificações do Instagram", "Instagram Notifications"),
             &fg_color,
             &action_tx,
         );
@@ -182,41 +175,29 @@ impl NavRail {
                 NavSection::Followers,
                 IconName::AccountsSwitch,
                 IconName::AccountsSwitch,
-                if is_en { "Followers" } else { "Seguidores" },
-                if is_en {
-                    "Followers & Unfollow Tracker"
-                } else {
-                    "Seguidores & Unfollow Tracker"
-                },
+                tr(lang, "Seguidores", "Followers"),
+                tr(lang, "Seguidores & Unfollow Tracker", "Followers & Unfollow Tracker"),
             ),
             (
                 NavSection::Downloads,
                 IconName::Download,
                 IconName::Download,
-                "Downloads",
-                if is_en {
-                    "Media Downloads"
-                } else {
-                    "Downloads de Mídia"
-                },
+                tr(lang, "Downloads", "Downloads"),
+                tr(lang, "Downloads de Mídia", "Media Downloads"),
             ),
             (
                 NavSection::Profile,
                 IconName::ProfileOutline,
                 IconName::ProfileFilled,
-                if is_en { "Profile" } else { "Perfil" },
-                if is_en { "My Profile" } else { "Meu Perfil" },
+                tr(lang, "Perfil", "Profile"),
+                tr(lang, "Meu Perfil", "My Profile"),
             ),
             (
                 NavSection::Accounts,
                 IconName::AccountsSwitch,
                 IconName::AccountsSwitch,
-                if is_en { "Accounts" } else { "Contas" },
-                if is_en {
-                    "Isolated Accounts"
-                } else {
-                    "Contas Isoladas"
-                },
+                tr(lang, "Contas", "Accounts"),
+                tr(lang, "Contas Isoladas", "Isolated Accounts"),
             ),
         ];
 
@@ -252,23 +233,17 @@ impl NavRail {
         let ads_label = Label::new(Some("0 ads"));
         ads_label.add_css_class("if-rail-counter");
         ads_label.set_halign(Align::Center);
-        ads_label.set_tooltip_text(Some(if is_en {
-            "Ads blocked in this session"
-        } else {
-            "Anúncios bloqueados nesta sessão"
-        }));
+        ads_label.set_tooltip_text(Some(
+            tr(lang, "Anúncios bloqueados nesta sessão", "Ads blocked in this session")
+        ));
         root.append(&ads_label);
 
         // Quick Ghost Mode toggle
         let ghost_img = make_icon_image(IconName::Ghost, ICON_SIZE, &fg_color);
         let (ghost_btn, ghost_rev) = make_action_row(
             &ghost_img,
-            if is_en { "Ghost" } else { "Fantasma" },
-            if is_en {
-                "Toggle Ghost Mode (Stories/Direct/Live)"
-            } else {
-                "Alternar Modo Fantasma (Stories/Direct/Live)"
-            },
+            tr(lang, "Fantasma", "Ghost"),
+            tr(lang, "Alternar Modo Fantasma (Stories/Direct/Live)", "Toggle Ghost Mode (Stories/Direct/Live)"),
             false,
             {
                 let tx = action_tx.clone();
@@ -284,12 +259,8 @@ impl NavRail {
         let theme_img = make_icon_image(IconName::ThemeContrast, ICON_SIZE, &fg_color);
         let (theme_btn, theme_rev) = make_action_row(
             &theme_img,
-            if is_en { "Theme" } else { "Tema" },
-            if is_en {
-                "Toggle theme (Light / Dark)"
-            } else {
-                "Alternar tema (Claro / Escuro)"
-            },
+            tr(lang, "Tema", "Theme"),
+            tr(lang, "Alternar tema (Claro / Escuro)", "Toggle theme (Light / Dark)"),
             false,
             {
                 let tx = action_tx.clone();
@@ -305,12 +276,8 @@ impl NavRail {
         let lock_img = make_icon_image(IconName::Lock, ICON_SIZE, &fg_color);
         let (lock_btn, lock_rev) = make_action_row(
             &lock_img,
-            if is_en { "Lock" } else { "Bloquear" },
-            if is_en {
-                "Lock application"
-            } else {
-                "Bloquear aplicativo"
-            },
+            tr(lang, "Bloquear", "Lock"),
+            tr(lang, "Bloquear aplicativo", "Lock application"),
             false,
             {
                 let tx = action_tx.clone();
@@ -327,12 +294,8 @@ impl NavRail {
             NavSection::Settings,
             IconName::MenuHamburger,
             IconName::MenuHamburger,
-            if is_en { "More" } else { "Mais" },
-            if is_en {
-                "Menu & Settings"
-            } else {
-                "Menu & Configurações"
-            },
+            tr(lang, "Mais", "More"),
+            tr(lang, "Menu & Configurações", "Menu & Settings"),
             &fg_color,
             &action_tx,
         );
@@ -346,12 +309,12 @@ impl NavRail {
             NavSection::Vault,
             IconName::MoreAppsPyramid,
             IconName::MoreAppsPyramid,
-            if is_en { "Vault" } else { "Cofre" },
-            if is_en {
+            tr(lang, "Cofre", "Vault"),
+            tr(
+                lang,
+                "Cofre (Anti-Delete & View Once)",
                 "Vault (Anti-Delete & View Once)"
-            } else {
-                "Cofre (Anti-Delete & View Once)"
-            },
+            ),
             &fg_color,
             &action_tx,
         );

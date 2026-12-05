@@ -3,6 +3,8 @@
 //! Rasterizes an embedded Instagram-gradient `IF+` SVG icon into ARGB32 big-endian
 //! pixmaps and exposes Show/Hide, Ghost Mode, App Lock, and Quit actions over `async_channel`.
 
+use crate::core::config::Language;
+use crate::core::i18n::tr;
 use crate::ipc::{DrawerKind, UiAction};
 use anyhow::{Context, Result, anyhow};
 use ksni::menu::{CheckmarkItem, MenuItem, StandardItem};
@@ -28,6 +30,7 @@ pub struct TrayState {
     pub app_lock_enabled: bool,
     pub active_downloads: u32,
     pub tooltip_detail: String,
+    pub language: Language,
 }
 
 impl Default for TrayState {
@@ -38,6 +41,7 @@ impl Default for TrayState {
             app_lock_enabled: false,
             active_downloads: 0,
             tooltip_detail: "InstaFast Plus — Cliente nativo do Instagram".to_owned(),
+            language: Language::PtBr,
         }
     }
 }
@@ -206,10 +210,10 @@ impl Tray for InstaFastTray {
     fn tool_tip(&self) -> ToolTip {
         let mut flags = Vec::new();
         if self.state.ghost_mode {
-            flags.push("Fantasma");
+            flags.push(tr(self.state.language, "Fantasma", "Ghost"));
         }
         if self.state.active_downloads > 0 {
-            flags.push("Baixando");
+            flags.push(tr(self.state.language, "Baixando", "Downloading"));
         }
         let description = if flags.is_empty() {
             self.state.tooltip_detail.clone()
@@ -230,10 +234,11 @@ impl Tray for InstaFastTray {
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
+        let lang = self.state.language;
         let show_hide_label = if self.state.window_visible {
-            "Ocultar InstaFast Plus"
+            tr(lang, "Ocultar InstaFast Plus", "Hide InstaFast Plus")
         } else {
-            "Mostrar InstaFast Plus"
+            tr(lang, "Mostrar InstaFast Plus", "Show InstaFast Plus")
         };
 
         let mut items = vec![
@@ -247,7 +252,12 @@ impl Tray for InstaFastTray {
             }),
             MenuItem::Separator,
             MenuItem::Checkmark(CheckmarkItem {
-                label: "Modo Fantasma (Stories/Direct/Live)".to_owned(),
+                label: tr(
+                    lang,
+                    "Modo Fantasma (Stories/Direct/Live)",
+                    "Ghost Mode (Stories/Direct/Live)",
+                )
+                .to_owned(),
                 checked: self.state.ghost_mode,
                 activate: Box::new(|this: &mut Self| {
                     this.state.ghost_mode = !this.state.ghost_mode;
@@ -256,7 +266,7 @@ impl Tray for InstaFastTray {
                 ..Default::default()
             }),
             MenuItem::Standard(StandardItem {
-                label: "Downloads".to_owned(),
+                label: tr(lang, "Downloads", "Downloads").to_owned(),
                 activate: Box::new(|this: &mut Self| {
                     this.send_window(TrayWindowEvent::Show {
                         activation_token: ksni::current_xdg_activation_token(),
@@ -266,7 +276,12 @@ impl Tray for InstaFastTray {
                 ..Default::default()
             }),
             MenuItem::Standard(StandardItem {
-                label: "Cofre (Anti-Delete / View Once)".to_owned(),
+                label: tr(
+                    lang,
+                    "Cofre (Anti-Delete / View Once)",
+                    "Vault (Anti-Delete / View Once)",
+                )
+                .to_owned(),
                 activate: Box::new(|this: &mut Self| {
                     this.send_window(TrayWindowEvent::Show {
                         activation_token: ksni::current_xdg_activation_token(),
@@ -276,7 +291,7 @@ impl Tray for InstaFastTray {
                 ..Default::default()
             }),
             MenuItem::Standard(StandardItem {
-                label: "Configurações".to_owned(),
+                label: tr(lang, "Configurações", "Settings").to_owned(),
                 activate: Box::new(|this: &mut Self| {
                     this.send_window(TrayWindowEvent::Show {
                         activation_token: ksni::current_xdg_activation_token(),
@@ -289,7 +304,7 @@ impl Tray for InstaFastTray {
 
         if self.state.app_lock_enabled {
             items.push(MenuItem::Standard(StandardItem {
-                label: "Bloquear App".to_owned(),
+                label: tr(lang, "Bloquear App", "Lock App").to_owned(),
                 activate: Box::new(|this: &mut Self| {
                     this.send_action(UiAction::LockApp);
                 }),
@@ -299,7 +314,7 @@ impl Tray for InstaFastTray {
 
         items.push(MenuItem::Separator);
         items.push(MenuItem::Standard(StandardItem {
-            label: "Sair".to_owned(),
+            label: tr(lang, "Sair", "Quit").to_owned(),
             activate: Box::new(|this: &mut Self| {
                 this.send_action(UiAction::Quit);
             }),

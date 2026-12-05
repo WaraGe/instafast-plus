@@ -529,4 +529,9 @@ impl Vault {
     pub fn notify(&self, kind: NotificationKind, title: &str, body: &str) -> DispatchOutcome {
         self.notifier.notify_simple(kind, title, body)
     }
+
+    /// Selects the language used for privacy-masked notification text.
+    pub fn set_notification_language(&self, language: crate::core::config::Language) {
+        self.notifier.set_language(language);
+    }
 }

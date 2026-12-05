@@ -2,6 +2,7 @@
 //! WebKitGTK `NetworkSession` + Vault namespace, and add/remove account profiles.
 
 use crate::core::config::AppConfig;
+use crate::core::i18n::tr;
 use crate::ipc::UiAction;
 use gtk4::prelude::*;
 use gtk4::{
@@ -23,6 +24,7 @@ impl AccountsDrawer {
         config: Rc<RefCell<AppConfig>>,
         action_tx: async_channel::Sender<UiAction>,
     ) -> Self {
+        let lang = config.borrow().language;
         let root = GtkBox::new(Orientation::Vertical, 12);
         root.add_css_class("if-drawer");
         root.set_width_request(420);
@@ -31,7 +33,7 @@ impl AccountsDrawer {
         // Header
         let header = GtkBox::new(Orientation::Horizontal, 8);
         header.add_css_class("if-drawer-header");
-        let title = Label::new(Some("Contas Isoladas"));
+        let title = Label::new(Some(tr(lang, "Contas Isoladas", "Isolated Accounts")));
         title.add_css_class("if-drawer-title");
         title.set_hexpand(true);
         title.set_halign(Align::Start);
@@ -48,9 +50,11 @@ impl AccountsDrawer {
         header.append(&close_btn);
         root.append(&header);
 
-        let subtitle = Label::new(Some(
+        let subtitle = Label::new(Some(tr(
+            lang,
             "Cada conta usa cookies, cache e banco de dados separados.",
-        ));
+            "Each account uses separate cookies, cache, and database.",
+        )));
         subtitle.add_css_class("if-muted-label");
         subtitle.set_halign(Align::Start);
         subtitle.set_wrap(true);
@@ -66,30 +70,49 @@ impl AccountsDrawer {
         root.append(&Separator::new(Orientation::Horizontal));
 
         // Add new account form
-        let form_title = Label::new(Some("Adicionar nova conta"));
+        let form_title = Label::new(Some(tr(lang, "Adicionar nova conta", "Add new account")));
         form_title.add_css_class("if-section-title");
         form_title.set_halign(Align::Start);
         root.append(&form_title);
 
         let name_entry = Entry::new();
-        name_entry.set_placeholder_text(Some("Nome do perfil (ex.: Trabalho, Loja)"));
+        name_entry.set_placeholder_text(Some(tr(
+            lang,
+            "Nome do perfil (ex.: Trabalho, Loja)",
+            "Profile name (e.g. Work, Store)",
+        )));
         root.append(&name_entry);
 
         let user_entry = Entry::new();
-        user_entry.set_placeholder_text(Some("@usuario (opcional)"));
+        user_entry.set_placeholder_text(Some(tr(
+            lang,
+            "@usuario (opcional)",
+            "@username (optional)",
+        )));
         root.append(&user_entry);
 
-        let add_btn = Button::with_label("+ Criar perfil isolado");
+        let add_btn = Button::with_label(tr(
+            lang,
+            "+ Criar perfil isolado",
+            "+ Create isolated profile",
+        ));
         add_btn.add_css_class("if-primary-btn");
         {
             let tx = action_tx.clone();
+            let cfg = config.clone();
             let name_e = name_entry.clone();
             let user_e = user_entry.clone();
             add_btn.connect_clicked(move |_| {
                 let display_name = name_e.text().trim().to_owned();
                 if display_name.is_empty() {
+                    let lang = cfg.borrow().language;
                     let _ = tx.try_send(UiAction::ShowToast {
-                        message: "Informe um nome para a nova conta.".to_owned(),
+                        message: tr(
+                            lang,
+                            "Informe um nome para a nova conta.",
+                            "Enter a name for the new account.",
+                        )
+                        .to_owned(),
                         level: "warn".to_owned(),
                     });
                     return;
@@ -125,6 +148,7 @@ impl AccountsDrawer {
         }
 
         let cfg = self.config.borrow().clone();
+        let lang = cfg.language;
         let can_remove = cfg.accounts.len() > 1;
 
         for account in &cfg.accounts {
@@ -145,7 +169,7 @@ impl AccountsDrawer {
             name_row.append(&name_lbl);
 
             if is_active {
-                let badge = Label::new(Some("ATIVA"));
+                let badge = Label::new(Some(tr(lang, "ATIVA", "ACTIVE")));
                 badge.add_css_class("if-pill-accent");
                 name_row.append(&badge);
             }
@@ -164,16 +188,20 @@ impl AccountsDrawer {
             card.append(&info);
 
             if is_active {
-                let logout_btn = Button::with_label("Sair");
+                let logout_btn = Button::with_label(tr(lang, "Sair", "Log out"));
                 logout_btn.add_css_class("if-danger-btn");
-                logout_btn.set_tooltip_text(Some("Deslogar da sessão atual do Instagram"));
+                logout_btn.set_tooltip_text(Some(tr(
+                    lang,
+                    "Deslogar da sessão atual do Instagram",
+                    "Log out of the current Instagram session",
+                )));
                 let tx = self.action_tx.clone();
                 logout_btn.connect_clicked(move |_| {
                     let _ = tx.try_send(UiAction::LogoutActiveAccount);
                 });
                 card.append(&logout_btn);
             } else {
-                let switch_btn = Button::with_label("Usar");
+                let switch_btn = Button::with_label(tr(lang, "Usar", "Use"));
                 switch_btn.add_css_class("if-secondary-btn");
                 let tx = self.action_tx.clone();
                 let id = account.id.clone();
@@ -186,7 +214,7 @@ impl AccountsDrawer {
             if can_remove {
                 let rm_btn = Button::with_label("🗑");
                 rm_btn.add_css_class("if-danger-btn");
-                rm_btn.set_tooltip_text(Some("Remover perfil"));
+                rm_btn.set_tooltip_text(Some(tr(lang, "Remover perfil", "Remove profile")));
                 let tx = self.action_tx.clone();
                 let id = account.id.clone();
                 rm_btn.connect_clicked(move |_| {

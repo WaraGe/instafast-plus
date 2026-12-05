@@ -2156,17 +2156,19 @@ fn handle_desktop_js_event(
                 posts_count,
                 error: auth_error,
             };
+            let lang = options.config.language;
             if auth_probe.found {
                 let (title, detail, is_alert) =
-                    evaluate_block_verdict(&auth_probe, &PublicProfileProbe::Skipped);
+                    evaluate_block_verdict(&auth_probe, &PublicProfileProbe::Skipped, lang);
                 extra.block_verdict = Some((title, detail, is_alert));
             } else {
                 let p = proxy.clone();
                 options.tokio_rt.spawn(async move {
                     let pub_probe =
-                        check_public_instagram_profile(&username, active_proxy.as_ref()).await;
+                        check_public_instagram_profile(&username, active_proxy.as_ref(), lang)
+                            .await;
                     let (title, detail, is_alert) =
-                        evaluate_block_verdict(&auth_probe, &pub_probe);
+                        evaluate_block_verdict(&auth_probe, &pub_probe, lang);
                     let _ = p.send_event(DesktopEvent::BlockVerdict {
                         title,
                         detail,
