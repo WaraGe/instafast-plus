@@ -182,6 +182,7 @@ fn launch() -> anyhow::Result<()> {
         Some(tokio_rt.handle().clone()),
     );
     let vault = VaultService::open(vault_cfg)?;
+    vault.set_notification_language(config.language);
 
     run(LaunchOptions {
         paths,

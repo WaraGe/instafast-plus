@@ -189,11 +189,9 @@ impl FollowersDrawer {
         // Overview stats card
         let stats_card = GtkBox::new(Orientation::Vertical, 4);
         stats_card.add_css_class("if-card");
-        let stats_label = Label::new(Some(if lang == Language::En {
-            "Loading summary..."
-        } else {
-            "Carregando resumo..."
-        }));
+        let stats_label = Label::new(Some(
+            i18n::tr(lang, "Carregando resumo...", "Loading summary...")
+        ));
         stats_label.set_halign(Align::Start);
         stats_label.set_wrap(true);
         stats_card.append(&stats_label);
@@ -228,27 +226,22 @@ impl FollowersDrawer {
                     (c.active_account_id.clone(), c.language)
                 };
                 let text = match v.is_following_me(&acc, &raw) {
-                    Ok(true) => {
-                        if cur_lang == Language::En {
-                            format!("@{raw} follows you.")
-                        } else {
-                            format!("@{raw} segue você.")
-                        }
-                    }
-                    Ok(false) => {
-                        if cur_lang == Language::En {
-                            format!("@{raw} is not in your followers list.")
-                        } else {
-                            format!("@{raw} não está na sua lista de seguidores.")
-                        }
-                    }
-                    Err(err) => {
-                        if cur_lang == Language::En {
-                            format!("Lookup error: {err}")
-                        } else {
-                            format!("Erro ao consultar: {err}")
-                        }
-                    }
+                    Ok(true) => format!(
+                        "@{raw} {}",
+                        i18n::tr(cur_lang, "segue você.", "follows you.")
+                    ),
+                    Ok(false) => format!(
+                        "@{raw} {}",
+                        i18n::tr(
+                            cur_lang,
+                            "não está na sua lista de seguidores.",
+                            "is not in your followers list."
+                        )
+                    ),
+                    Err(err) => format!(
+                        "{}: {err}",
+                        i18n::tr(cur_lang, "Erro ao consultar", "Lookup error")
+                    ),
                 };
                 res_lbl.set_text(&text);
                 res_lbl.set_visible(true);
@@ -285,13 +278,15 @@ impl FollowersDrawer {
         block_check_entry.set_placeholder_text(Some(if lang == Language::En {
             "@username to check if blocked or deleted..."
         } else {
-            "@usuario para saber se bloqueou ou apagou..."
+            i18n::tr(
+                lang,
+                "@usuario para saber se bloqueou ou apagou...",
+                "@username to check if blocked or deleted..."
+            )
         }));
-        let block_check_btn = Button::with_label(if lang == Language::En {
-            "Check block"
-        } else {
-            "Verificar"
-        });
+        let block_check_btn = Button::with_label(
+            i18n::tr(lang, "Verificar", "Check block")
+        );
         block_check_btn.add_css_class("if-btn-primary");
 
         let block_check_box = GtkBox::new(Orientation::Vertical, 3);
@@ -327,8 +322,16 @@ impl FollowersDrawer {
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
                 if !valid {
-                    title_lbl.set_text("Nome de usuário inválido");
-                    detail_lbl.set_text("Digite apenas o @usuario (letras, números, ponto ou _).");
+                    title_lbl.set_text(i18n::tr(
+                        lang,
+                        "Nome de usuário inválido",
+                        "Invalid username",
+                    ));
+                    detail_lbl.set_text(i18n::tr(
+                        lang,
+                        "Digite apenas o @usuario (letras, números, ponto ou _).",
+                        "Enter only the @username (letters, numbers, dot, or _).",
+                    ));
                     res_box.set_visible(true);
                     return;
                 }
@@ -753,13 +756,19 @@ impl FollowersDrawer {
     }
 
     pub fn set_block_check_loading(&self, username: &str) {
+        let lang = self.config.borrow().language;
         self.block_check_btn.set_sensitive(false);
         self.block_check_title.remove_css_class("if-error-label");
         self.block_check_title.add_css_class("if-card-title");
-        self.block_check_title
-            .set_text(&format!("Verificando @{username}..."));
-        self.block_check_detail
-            .set_text("Comparando sua sessão autenticada com a consulta pública anônima.");
+        self.block_check_title.set_text(&format!(
+            "{} @{username}...",
+            i18n::tr(lang, "Verificando", "Checking")
+        ));
+        self.block_check_detail.set_text(i18n::tr(
+            lang,
+            "Comparando sua sessão autenticada com a consulta pública anônima.",
+            "Comparing your authenticated session with the anonymous public lookup.",
+        ));
         self.block_check_box.set_visible(true);
     }
 
@@ -1005,57 +1014,51 @@ impl FollowersDrawer {
 
         let followers_part = match rep_followers {
             Some(rep) if rep as usize != overview.followers_count => {
-                if lang == Language::En {
-                    format!(
-                        "Followers: {} active ({} on profile)",
-                        overview.followers_count, rep
-                    )
-                } else {
-                    format!(
-                        "Seguidores: {} ativos ({} no perfil)",
-                        overview.followers_count, rep
-                    )
-                }
+                format!(
+                    "{}: {} {} ({} {})",
+                    i18n::tr(lang, "Seguidores", "Followers"),
+                    overview.followers_count,
+                    i18n::tr(lang, "ativos", "active"),
+                    rep,
+                    i18n::tr(lang, "no perfil", "on profile")
+                )
             }
             _ => {
-                if lang == Language::En {
-                    format!("Followers: {}", overview.followers_count)
-                } else {
-                    format!("Seguidores: {}", overview.followers_count)
-                }
+                format!(
+                    "{}: {}",
+                    i18n::tr(lang, "Seguidores", "Followers"),
+                    overview.followers_count
+                )
             }
         };
         let following_part = match rep_following {
             Some(rep) if rep as usize != overview.following_count => {
-                if lang == Language::En {
-                    format!(
-                        "Following: {} ({} on profile)",
-                        overview.following_count, rep
-                    )
-                } else {
-                    format!("Seguindo: {} ({} no perfil)", overview.following_count, rep)
-                }
+                format!(
+                    "{} {} ({} {})",
+                    i18n::tr(lang, "Seguindo", "Following"),
+                    overview.following_count,
+                    rep,
+                    i18n::tr(lang, "no perfil", "on profile")
+                )
             }
             _ => {
-                if lang == Language::En {
-                    format!("Following: {}", overview.following_count)
-                } else {
-                    format!("Seguindo: {}", overview.following_count)
-                }
+                format!(
+                    "{}: {}",
+                    i18n::tr(lang, "Seguindo", "Following"),
+                    overview.following_count
+                )
             }
         };
 
-        let summary_text = if lang == Language::En {
-            format!(
-                "{followers_part}  ·  {following_part}  ·  Mutual: {}  ·  Non-reciprocal: {}  ·  Unfollows: {}",
-                overview.mutual_count, overview.non_reciprocal_count, overview.unfollow_events_count
-            )
-        } else {
-            format!(
-                "{followers_part}  ·  {following_part}  ·  Mútuos: {}  ·  Não recíprocos: {}  ·  Unfollows: {}",
-                overview.mutual_count, overview.non_reciprocal_count, overview.unfollow_events_count
-            )
-        };
+        let summary_text = format!(
+            "{followers_part}  ·  {following_part}  ·  {}: {}  ·  {}: {}  ·  {}: {}",
+            i18n::tr(lang, "Mútuos", "Mutual"),
+            overview.mutual_count,
+            i18n::tr(lang, "Não recíprocos", "Non-reciprocal"),
+            overview.non_reciprocal_count,
+            i18n::tr(lang, "Unfollows", "Unfollows"),
+            overview.unfollow_events_count
+        );
         self.stats_label.set_text(&summary_text);
 
         let (batch_active, state, last_prog) = {
@@ -1167,7 +1170,10 @@ impl FollowersDrawer {
     }
 
     fn hydrate_failed_logs_if_needed(&self) {
-        let account_id = self.config.borrow().active_account_id.clone();
+        let (account_id, lang) = {
+            let cfg = self.config.borrow();
+            (cfg.active_account_id.clone(), cfg.language)
+        };
         let should_hydrate = {
             let rt = self.runtime.borrow();
             rt.log_hydrated_for_account.as_deref() != Some(account_id.as_str())
@@ -1192,7 +1198,11 @@ impl FollowersDrawer {
                     .last_error
                     .as_deref()
                     .filter(|s| !s.trim().is_empty())
-                    .unwrap_or("falha anterior na fila");
+                    .unwrap_or(i18n::tr(
+                        lang,
+                        "falha anterior na fila",
+                        "previous queue failure",
+                    ));
                 rt.error_logs.push_back(LogEntry {
                     timestamp: ts,
                     level: "error".to_owned(),
@@ -1330,11 +1340,11 @@ impl FollowersDrawer {
 
         if state == "paused" {
             self.cooldown_banner.add_css_class("is-paused");
-            let text = if lang == Language::En {
+            let text = i18n::tr(
+                lang,
+                "Lote pausado. Clique em \"Continuar\" para retomar ou \"Parar\" para encerrar mantendo a fila.",
                 "Batch paused. Click \"Resume\" to continue or \"Stop\" to finish while keeping the queue."
-            } else {
-                "Lote pausado. Clique em \"Continuar\" para retomar ou \"Parar\" para encerrar mantendo a fila."
-            };
+            );
             self.cooldown_banner_label.set_text(text);
             self.cooldown_banner.set_visible(true);
             return;
@@ -1494,6 +1504,8 @@ impl FollowersDrawer {
                 } else {
                     "Copiar @"
                 });
+                let lang = self.config.borrow().language;
+                copy_btn.set_label(i18n::tr(lang, "Copiar @", "Copy @"));
                 copy_btn.add_css_class("if-secondary-btn");
                 let tx = self.action_tx.clone();
                 let uname = ev.username.clone();
@@ -1697,32 +1709,38 @@ impl FollowersDrawer {
             let next_chunk = remaining.min(NONREC_PAGE_SIZE);
             if lang == Language::En {
                 self.nonrec_count_label.set_text(&format!(
-                    "Showing {shown} of {total_matched} non-reciprocal accounts"
+                    "{} {shown} {} {total_matched} {}",
+                    i18n::tr(lang, "Mostrando", "Showing"),
+                    i18n::tr(lang, "de", "of"),
+                    i18n::tr(lang, "não recíprocos", "non-reciprocal accounts")
                 ));
                 self.load_more_btn.set_label(&format!(
-                    "{} (+{next_chunk} · {remaining} left)",
-                    i18n::t(lang, "uf.btn_load_more")
+                    "{} (+{next_chunk} · {remaining} {})",
+                    i18n::t(lang, "uf.btn_load_more"),
+                    i18n::tr(lang, "restantes", "left")
                 ));
             } else {
                 self.nonrec_count_label.set_text(&format!(
-                    "Mostrando {shown} de {total_matched} não recíprocos"
+                    "{} {shown} {} {total_matched} {}",
+                    i18n::tr(lang, "Mostrando", "Showing"),
+                    i18n::tr(lang, "de", "of"),
+                    i18n::tr(lang, "não recíprocos", "non-reciprocal")
                 ));
                 self.load_more_btn.set_label(&format!(
-                    "{} (+{next_chunk} · {remaining} restantes)",
-                    i18n::t(lang, "uf.btn_load_more")
+                    "{} (+{next_chunk} · {remaining} {})",
+                    i18n::t(lang, "uf.btn_load_more"),
+                    i18n::tr(lang, "restantes", "left")
                 ));
             }
             if self.load_more_btn.parent().is_none() {
                 self.non_reciprocal_list.append(&self.load_more_btn);
             }
         } else {
-            if lang == Language::En {
-                self.nonrec_count_label
-                    .set_text(&format!("{total_matched} non-reciprocal account(s)"));
-            } else {
-                self.nonrec_count_label
-                    .set_text(&format!("{total_matched} conta(s) não recíproca(s)"));
-            }
+            self.nonrec_count_label.set_text(&format!(
+                "{} {total_matched} {}",
+                i18n::tr(lang, "Mostrando", "Showing"),
+                i18n::tr(lang, "conta(s) não recíproca(s)", "non-reciprocal account(s)")
+            ));
             if self.load_more_btn.parent().is_some() {
                 self.non_reciprocal_list.remove(&self.load_more_btn);
             }

@@ -273,6 +273,39 @@ impl UnfollowRunState {
     }
 }
 
+/// Relaunches the app after the current process exits so the new interface
+/// language (written to the config file) is applied to every GTK widget.
+fn spawn_relaunch(language: crate::core::config::Language) -> bool {
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(err) => {
+            log::warn!("could not resolve current executable for language restart: {err}");
+            return false;
+        }
+    };
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let script = "parent=$1; shift; while kill -0 \"$parent\" 2>/dev/null; do sleep 0.2; done; exec \"$@\"";
+    let mut command = std::process::Command::new("sh");
+    command
+        .arg("-c")
+        .arg(script)
+        .arg("instafast-relaunch")
+        .arg(std::process::id().to_string())
+        .arg(&exe)
+        .args(&args)
+        .env("INSTAFAST_LANGUAGE", language.code())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    match command.spawn() {
+        Ok(_) => true,
+        Err(err) => {
+            log::warn!("could not spawn language restart helper: {err}");
+            false
+        }
+    }
+}
+
 pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow {
     let LaunchOptions {
         paths,
@@ -342,12 +375,13 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     nav_group.set_valign(Align::Center);
     nav_group.set_margin_end(14);
 
-    let is_en = initial_config.language == crate::core::config::Language::En;
     let back_img = make_icon_image(IconName::ArrowBack, 18, &initial_palette.text);
     let back_btn = Button::new();
     back_btn.set_child(Some(&back_img));
     back_btn.add_css_class("if-top-nav-btn");
-    back_btn.set_tooltip_text(Some(if is_en { "Back" } else { "Voltar" }));
+    back_btn.set_tooltip_text(Some(
+        i18n::tr(initial_config.language, "Voltar", "Back")
+    ));
     {
         let tx = action_tx.clone();
         back_btn.connect_clicked(move |_| {
@@ -359,7 +393,9 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     let fwd_btn = Button::new();
     fwd_btn.set_child(Some(&fwd_img));
     fwd_btn.add_css_class("if-top-nav-btn");
-    fwd_btn.set_tooltip_text(Some(if is_en { "Forward" } else { "Avançar" }));
+    fwd_btn.set_tooltip_text(Some(
+        i18n::tr(initial_config.language, "Avançar", "Forward")
+    ));
     {
         let tx = action_tx.clone();
         fwd_btn.connect_clicked(move |_| {
@@ -371,7 +407,9 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     let reload_btn = Button::new();
     reload_btn.set_child(Some(&reload_img));
     reload_btn.add_css_class("if-top-nav-btn");
-    reload_btn.set_tooltip_text(Some(if is_en { "Reload" } else { "Recarregar" }));
+    reload_btn.set_tooltip_text(Some(
+        i18n::tr(initial_config.language, "Recarregar", "Reload")
+    ));
     {
         let tx = action_tx.clone();
         reload_btn.connect_clicked(move |_| {
@@ -390,20 +428,24 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     search_pill.set_valign(Align::Center);
     search_pill.set_margin_start(22);
     search_pill.set_margin_end(22);
-    search_pill.set_tooltip_text(Some(if is_en {
-        "Open search & quick commands (Ctrl+K)"
-    } else {
-        "Abrir busca e comandos rápidos (Ctrl+K)"
-    }));
+    search_pill.set_tooltip_text(Some(
+        i18n::tr(
+            initial_config.language,
+            "Abrir busca e comandos rápidos (Ctrl+K)",
+            "Open search & quick commands (Ctrl+K)"
+        )
+    ));
 
     let search_inner = GtkBox::new(Orientation::Horizontal, 10);
     search_inner.set_valign(Align::Center);
     let search_img = make_icon_image(IconName::Search, 16, &initial_palette.text_secondary);
-    let search_lbl = Label::new(Some(if is_en {
-        "Search profiles or commands..."
-    } else {
-        "Buscar perfis ou comandos..."
-    }));
+    let search_lbl = Label::new(Some(
+        i18n::tr(
+            initial_config.language,
+            "Buscar perfis ou comandos...",
+            "Search profiles or commands...",
+        )
+    ));
     search_lbl.add_css_class("if-search-placeholder");
     search_lbl.set_hexpand(true);
     search_lbl.set_halign(Align::Start);
@@ -436,18 +478,22 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     let ghost_pill_btn = Button::new();
     ghost_pill_btn.add_css_class("if-top-pill");
     ghost_pill_btn.set_valign(Align::Center);
-    ghost_pill_btn.set_tooltip_text(Some(if is_en {
-        "Toggle Ghost Mode (Stories/Direct/Live)"
-    } else {
-        "Alternar Modo Fantasma (Stories/Direct/Live)"
-    }));
+    ghost_pill_btn.set_tooltip_text(Some(
+        i18n::tr(
+            initial_config.language,
+            "Alternar Modo Fantasma (Stories/Direct/Live)",
+            "Toggle Ghost Mode (Stories/Direct/Live)",
+        )
+    ));
     let ghost_inner = GtkBox::new(Orientation::Horizontal, 8);
     ghost_inner.set_valign(Align::Center);
     let ghost_dot = GtkBox::new(Orientation::Horizontal, 0);
     ghost_dot.add_css_class("if-ghost-dot");
     ghost_dot.set_valign(Align::Center);
     let ghost_top_img = make_icon_image(IconName::Ghost, 15, &initial_palette.text);
-    let ghost_top_lbl = Label::new(Some("Normal"));
+    let ghost_top_lbl = Label::new(Some(
+        i18n::tr(initial_config.language, "Normal", "Normal")
+    ));
     ghost_inner.append(&ghost_dot);
     ghost_inner.append(&ghost_top_img);
     ghost_inner.append(&ghost_top_lbl);
@@ -463,11 +509,13 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     let account_btn = Button::new();
     account_btn.add_css_class("if-top-pill");
     account_btn.set_valign(Align::Center);
-    account_btn.set_tooltip_text(Some(if is_en {
-        "Manage isolated accounts"
-    } else {
-        "Gerenciar contas isoladas"
-    }));
+    account_btn.set_tooltip_text(Some(
+        i18n::tr(
+            initial_config.language,
+            "Gerenciar contas isoladas",
+            "Manage isolated accounts",
+        )
+    ));
     let account_inner = GtkBox::new(Orientation::Horizontal, 8);
     account_inner.set_valign(Align::Center);
     let account_top_img = make_icon_image(IconName::ProfileOutline, 16, &initial_palette.text);
@@ -569,22 +617,26 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
     dl_toast_label.set_max_width_chars(38);
     dl_toast_box.append(&dl_toast_label);
 
-    let dl_open_file_btn = Button::with_label(if is_en { "Open file" } else { "Abrir conteúdo" });
+    let dl_open_file_btn = Button::with_label(
+        i18n::tr(initial_config.language, "Abrir conteúdo", "Open file")
+    );
     dl_open_file_btn.add_css_class("if-toast-action-btn");
     dl_open_file_btn.add_css_class("if-toast-action-primary");
     dl_toast_box.append(&dl_open_file_btn);
 
-    let dl_open_folder_btn = Button::with_label(if is_en { "Open folder" } else { "Abrir local" });
+    let dl_open_folder_btn = Button::with_label(
+        i18n::tr(initial_config.language, "Abrir local", "Open folder")
+    );
     dl_open_folder_btn.add_css_class("if-toast-action-btn");
     dl_toast_box.append(&dl_open_folder_btn);
 
     overlay.add_overlay(&dl_toast_box);
 
-    let command_palette = CommandPalette::build(action_tx.clone());
+    let command_palette = CommandPalette::build(action_tx.clone(), initial_config.language);
     overlay.add_overlay(&command_palette.widget());
 
     let mobile_client = ViewOnceMobileClient::new();
-    let view_once_viewer = ViewOnceViewer::build(action_tx.clone());
+    let view_once_viewer = ViewOnceViewer::build(action_tx.clone(), initial_config.language);
     overlay.add_overlay(&view_once_viewer.widget());
 
     let chat_unlock_modal =
@@ -901,9 +953,10 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                         }
                         dl_toast_fn(&prog.local_path);
                         if cfg_c.borrow().notifications_enabled {
+                            let lang = cfg_c.borrow().language;
                             let _ = vault_c.notify(
                                 NotificationKind::DownloadComplete,
-                                "Download concluído",
+                                i18n::tr(lang, "Download concluído", "Download completed"),
                                 &prog.local_path,
                             );
                         }
@@ -921,7 +974,11 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             rail_c.sync_counters(&cnt);
                         }
                         if let Some(err) = prog.error.clone() {
-                            toast_fn(format!("Falha no download: {err}"));
+                            let lang = cfg_c.borrow().language;
+                            toast_fn(format!(
+                                "{}: {err}",
+                                i18n::tr(lang, "Falha no download", "Download failed")
+                            ));
                         }
                         wv.dispatch(&RustCommand::DownloadStatus {
                             url: String::new(),
@@ -987,7 +1044,10 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                                     rail_c.sync_counters(&cnt);
                                 }
                                 dl_drawer.refresh();
-                                toast_fn("Download iniciado...".to_owned());
+                                toast_fn(
+                                    i18n::tr(c.language, "Download iniciado...", "Download started...")
+                                        .to_owned(),
+                                );
                                 wv.dispatch(&RustCommand::DownloadStatus {
                                     url,
                                     status: "queued".to_owned(),
@@ -996,7 +1056,14 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                                 });
                             }
                             Err(err) => {
-                                toast_fn(format!("Erro ao baixar mídia: {err}"));
+                                toast_fn(format!(
+                                    "{}: {err}",
+                                    i18n::tr(
+                                        c.language,
+                                        "Erro ao baixar mídia",
+                                        "Error downloading media"
+                                    )
+                                ));
                             }
                         }
                     }
@@ -1035,12 +1102,27 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                                 rail_c.sync_counters(&cnt);
                             }
                             v_drawer.refresh();
-                            toast_fn(format!("Anti-Delete: mensagem de {sender} preservada."));
+                            toast_fn(format!(
+                                "{} {sender} {}",
+                                i18n::tr(
+                                    c.language,
+                                    "Anti-Delete: mensagem de",
+                                    "Anti-Delete: message from"
+                                ),
+                                i18n::tr(c.language, "preservada.", "preserved.")
+                            ));
                             if c.notifications_enabled {
                                 let _ = vault_c.notify(
                                     NotificationKind::AntiDelete,
-                                    "Mensagem apagada preservada",
-                                    &format!("De {sender}"),
+                                    i18n::tr(
+                                        c.language,
+                                        "Mensagem apagada preservada",
+                                        "Deleted message preserved",
+                                    ),
+                                    &format!(
+                                        "{} {sender}",
+                                        i18n::tr(c.language, "De", "From")
+                                    ),
                                 );
                             }
                         }
@@ -1226,17 +1308,37 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             }
                             f_drawer.refresh();
                             f_drawer.set_sync_status(&format!(
-                                "Sincronizado: {f_len} seguidores · {g_len} seguindo · {new_unfollows} novos unfollows"
+                                "{}: {f_len} {} · {g_len} {} · {new_unfollows} {}",
+                                i18n::tr(c.language, "Sincronizado", "Synced"),
+                                i18n::tr(c.language, "seguidores", "followers"),
+                                i18n::tr(c.language, "seguindo", "following"),
+                                i18n::tr(c.language, "novos unfollows", "new unfollows")
                             ));
                             if new_unfollows > 0 {
                                 toast_fn(format!(
-                                    "Unfollow Tracker: {new_unfollows} conta(s) deixaram de seguir você."
+                                    "Unfollow Tracker: {new_unfollows} {}",
+                                    i18n::tr(
+                                        c.language,
+                                        "conta(s) deixaram de seguir você.",
+                                        "account(s) unfollowed you."
+                                    )
                                 ));
                                 if c.notifications_enabled {
                                     let _ = vault_c.notify(
                                         NotificationKind::UnfollowDetected,
-                                        "Unfollow detectado",
-                                        &format!("{new_unfollows} conta(s) deixaram de seguir."),
+                                        i18n::tr(
+                                            c.language,
+                                            "Unfollow detectado",
+                                            "Unfollow detected",
+                                        ),
+                                        &format!(
+                                            "{new_unfollows} {}",
+                                            i18n::tr(
+                                                c.language,
+                                                "conta(s) deixaram de seguir.",
+                                                "account(s) unfollowed."
+                                            )
+                                        ),
                                     );
                                 }
                             }
@@ -1318,9 +1420,17 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             "already_unfollowed" | "not_found" => {
                                 f_drawer.remove_non_reciprocal_user(&username, true);
                                 let reason = if eff_outcome == "not_found" {
-                                    "conta inexistente/desativada (pulada)"
+                                    i18n::tr(
+                                        c.language,
+                                        "conta inexistente/desativada (pulada)",
+                                        "non-existent/deactivated account (skipped)",
+                                    )
                                 } else {
-                                    "já não seguida (pulada)"
+                                    i18n::tr(
+                                        c.language,
+                                        "já não seguida (pulada)",
+                                        "already not followed (skipped)",
+                                    )
                                 };
                                 f_drawer.append_error_log("info", &format!("@{username}: {reason}"));
                             }
@@ -1328,7 +1438,14 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                                 f_drawer.remove_non_reciprocal_user(&username, false);
                                 f_drawer.append_error_log(
                                     "info",
-                                    &format!("@{username}: segue você de volta (pulada)"),
+                                    &format!(
+                                        "@{username}: {}",
+                                        i18n::tr(
+                                            c.language,
+                                            "segue você de volta (pulada)",
+                                            "follows you back (skipped)"
+                                        )
+                                    ),
                                 );
                             }
                             "soft_rate_limit" => {
@@ -1336,10 +1453,19 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                                     .as_deref()
                                     .map(str::trim)
                                     .filter(|s| !s.is_empty())
-                                    .unwrap_or("HTTP 429 / limite temporário");
+                                    .unwrap_or(i18n::tr(
+                                        c.language,
+                                        "HTTP 429 / limite temporário",
+                                        "HTTP 429 / temporary rate limit",
+                                    ));
                                 let suffix = retry_after_secs
                                     .filter(|&s| s > 0)
-                                    .map(|s| format!(" (aguardando {s}s)"))
+                                    .map(|s| {
+                                        format!(
+                                            " ({} {s}s)",
+                                            i18n::tr(c.language, "aguardando", "waiting")
+                                        )
+                                    })
                                     .unwrap_or_default();
                                 f_drawer.append_error_log(
                                     "warn",
@@ -1391,7 +1517,11 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                                     .as_deref()
                                     .map(str::trim)
                                     .filter(|s| !s.is_empty())
-                                    .unwrap_or("falha ao deixar de seguir");
+                                    .unwrap_or(i18n::tr(
+                                        c.language,
+                                        "falha ao deixar de seguir",
+                                        "failed to unfollow",
+                                    ));
                                 let ep = endpoint_used
                                     .as_deref()
                                     .map(str::trim)
@@ -1402,7 +1532,14 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                                 f_drawer.append_error_log("error", &line);
                                 f_drawer.update_counts_only();
                                 if is_single_user {
-                                    toast_fn(format!("Erro ao deixar de seguir @{username}: {raw}"));
+                                    toast_fn(format!(
+                                        "{} @{username}: {raw}",
+                                        i18n::tr(
+                                            c.language,
+                                            "Erro ao deixar de seguir",
+                                            "Error unfollowing"
+                                        )
+                                    ));
                                 }
                             }
                         }
@@ -1657,7 +1794,14 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             let pub_probe = if lower.contains("bloq") || lower.contains("block") {
                                 PublicProfileProbe::Exists {
                                     og_title: format!("Demo (@{username})"),
-                                    og_description: Some("1,2K seguidores · 42 publicações".to_owned()),
+                                    og_description: Some(
+                                        i18n::tr(
+                                            c.language,
+                                            "1,2K seguidores · 42 publicações",
+                                            "1.2K followers · 42 posts",
+                                        )
+                                        .to_owned(),
+                                    ),
                                 }
                             } else if lower.contains("apag") || lower.contains("delet") {
                                 PublicProfileProbe::NotFound
@@ -1668,23 +1812,27 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                                 }
                             };
                             let (title, detail, is_alert) =
-                                evaluate_block_verdict(&auth_probe, &pub_probe);
+                                evaluate_block_verdict(&auth_probe, &pub_probe, c.language);
                             f_drawer.set_block_check_result(&title, &detail, is_alert);
                         } else if auth_probe.found {
                             // Authenticated check already gave a definitive answer
                             let (title, detail, is_alert) = evaluate_block_verdict(
                                 &auth_probe,
                                 &PublicProfileProbe::Skipped,
+                                c.language,
                             );
                             f_drawer.set_block_check_result(&title, &detail, is_alert);
                         } else {
                             // Profile was not found / 404 in authenticated session: run anonymous public check
                             // (zero cookies) to distinguish "Blocked you" vs "Deactivated / Deleted / Suspended".
                             let proxy = active_account_proxy(&c);
+                            let lang = c.language;
                             let (probe_tx, probe_rx) = async_channel::bounded::<PublicProfileProbe>(1);
                             let uname = username.clone();
                             rt.spawn(async move {
-                                let res = check_public_instagram_profile(&uname, proxy.as_ref()).await;
+                                let res =
+                                    check_public_instagram_profile(&uname, proxy.as_ref(), lang)
+                                        .await;
                                 let _ = probe_tx.send(res).await;
                             });
                             let fd = f_drawer.clone();
@@ -1693,7 +1841,7 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                                     PublicProfileProbe::Inconclusive(e.to_string())
                                 });
                                 let (title, detail, is_alert) =
-                                    evaluate_block_verdict(&auth_probe, &pub_probe);
+                                    evaluate_block_verdict(&auth_probe, &pub_probe, lang);
                                 fd.set_block_check_result(&title, &detail, is_alert);
                             });
                         }
@@ -1865,10 +2013,15 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             &ghost_top_lbl,
                             &account_top_img,
                         );
-                        toast_fn(format!("Tema alterado para {}", next.theme_id));
+                        toast_fn(format!(
+                            "{} {}",
+                            i18n::tr(next.language, "Tema alterado para", "Theme changed to"),
+                            next.theme_id
+                        ));
                     }
                     UiAction::ApplyConfig(next) => {
                         let next = *next;
+                        let language_changed = cfg.borrow().language != next.language;
                         *cfg.borrow_mut() = next.clone();
                         let _ = store.save(&next);
                         vault_c.update_download_dir(next.download_dir.clone());
@@ -1897,6 +2050,20 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             win_c.is_visible(),
                             counters_c.borrow().active_downloads,
                         ));
+                        if language_changed {
+                            let language = next.language;
+                            let app = app_c.clone();
+                            let win = win_c.clone();
+                            glib::timeout_add_local_once(
+                                Duration::from_millis(250),
+                                move || {
+                                    if spawn_relaunch(language) {
+                                        win.close();
+                                        app.quit();
+                                    }
+                                },
+                            );
+                        }
                     }
                     UiAction::ToggleGhostAll => {
                         let next = {
@@ -1929,17 +2096,20 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             win_c.is_visible(),
                             counters_c.borrow().active_downloads,
                         ));
-                        let is_en_toast = next.language == crate::core::config::Language::En;
                         toast_fn(if next.ghost_story {
-                            if is_en_toast {
-                                "Ghost Mode ENABLED.".to_owned()
-                            } else {
-                                "Modo Fantasma ATIVADO.".to_owned()
-                            }
-                        } else if is_en_toast {
-                            "Ghost Mode DISABLED.".to_owned()
+                            i18n::tr(
+                                next.language,
+                                "Modo Fantasma ATIVADO.",
+                                "Ghost Mode ENABLED.",
+                            )
+                            .to_owned()
                         } else {
-                            "Modo Fantasma DESATIVADO.".to_owned()
+                            i18n::tr(
+                                next.language,
+                                "Modo Fantasma DESATIVADO.",
+                                "Ghost Mode DISABLED.",
+                            )
+                            .to_owned()
                         });
                     }
                     UiAction::ReloadWebView => {
@@ -1959,8 +2129,12 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             lock_ui.show();
                         } else {
                             toast_fn(
-                                "Configure um PIN em Configurações → Privacidade antes de bloquear."
-                                    .to_owned(),
+                                i18n::tr(
+                                    c.language,
+                                    "Configure um PIN em Configurações → Privacidade antes de bloquear.",
+                                    "Set a PIN in Settings → Privacy before locking.",
+                                )
+                                .to_owned(),
                             );
                         }
                     }
@@ -1975,7 +2149,14 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                     }
                     UiAction::ChatUnlocked { thread_id } => {
                         wv.dispatch(&RustCommand::ChatUnlocked { thread_id });
-                        toast_fn("Conversa desbloqueada.".to_owned());
+                        toast_fn(
+                            i18n::tr(
+                                cfg.borrow().language,
+                                "Conversa desbloqueada.",
+                                "Conversation unlocked.",
+                            )
+                            .to_owned(),
+                        );
                     }
                     UiAction::SwitchAccount(account_id) => {
                         let switched = {
@@ -1995,7 +2176,11 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             if let Some(acc) = next.active_account() {
                                 wv.switch_account(acc, &next);
                                 account_pill_c.set_text(&active_account_label(&next));
-                                toast_fn(format!("Conta ativa: {}", acc.display_name));
+                                toast_fn(format!(
+                                    "{}: {}",
+                                    i18n::tr(next.language, "Conta ativa", "Active account"),
+                                    acc.display_name
+                                ));
                             }
                             a_drawer.refresh();
                             dl_drawer.refresh();
@@ -2027,7 +2212,12 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             let _ = paths_c.ensure_account(&acc.id);
                             let _ = store.save(&next);
                             a_drawer.refresh();
-                            toast_fn(format!("Perfil '{}' criado.", acc.display_name));
+                            toast_fn(format!(
+                                "{} '{}' {}",
+                                i18n::tr(next.language, "Perfil", "Profile"),
+                                acc.display_name,
+                                i18n::tr(next.language, "criado.", "created.")
+                            ));
                         }
                     }
                     UiAction::RemoveAccount(account_id) => {
@@ -2048,7 +2238,10 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             dl_drawer.refresh();
                             v_drawer.refresh();
                             f_drawer.refresh();
-                            toast_fn("Perfil removido.".to_owned());
+                            toast_fn(
+                                i18n::tr(next.language, "Perfil removido.", "Profile removed.")
+                                    .to_owned(),
+                            );
                         }
                     }
                     UiAction::LogoutActiveAccount => {
@@ -2063,7 +2256,14 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                         d_stack.set_visible(false);
                         palette_c.hide();
                         wv.logout_active_account();
-                        toast_fn("Sessão encerrada. Faça login novamente no Instagram.".to_owned());
+                        toast_fn(
+                            i18n::tr(
+                                cfg.borrow().language,
+                                "Sessão encerrada. Faça login novamente no Instagram.",
+                                "Session ended. Log in to Instagram again.",
+                            )
+                            .to_owned(),
+                        );
                     }
                     UiAction::TriggerDownload {
                         url,
@@ -2092,7 +2292,15 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                     }
                     UiAction::OpenFile(path) | UiAction::OpenFolder(path) => {
                         if let Err(err) = open::that(&path) {
-                            toast_fn(format!("Não foi possível abrir {}: {err}", path.display()));
+                            toast_fn(format!(
+                                "{} {}: {err}",
+                                i18n::tr(
+                                    cfg.borrow().language,
+                                    "Não foi possível abrir",
+                                    "Could not open"
+                                ),
+                                path.display()
+                            ));
                         }
                     }
                     UiAction::RefreshDownloads => dl_drawer.refresh(),
@@ -2190,8 +2398,11 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             );
                             f_drawer.set_unfollow_progress_detail(&UnfollowProgressDetail {
                                 message: format!(
-                                    "Iniciando lote ({}) para {total} conta(s)...",
-                                    profile.as_str()
+                                    "{} ({}) {} {total} {}",
+                                    i18n::tr(c.language, "Iniciando lote", "Starting batch"),
+                                    profile.as_str(),
+                                    i18n::tr(c.language, "para", "for"),
+                                    i18n::tr(c.language, "conta(s)...", "account(s)...")
                                 ),
                                 done: 0,
                                 total: total as u32,
@@ -2282,7 +2493,10 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             true,
                         );
                         f_drawer.set_unfollow_progress_detail(&UnfollowProgressDetail {
-                            message: format!("Deixando de seguir @{username}..."),
+                            message: format!(
+                                "{} @{username}...",
+                                i18n::tr(c.language, "Deixando de seguir", "Unfollowing")
+                            ),
                             done: 0,
                             total: 1,
                             running: true,
@@ -2323,11 +2537,26 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             }
                         };
                         let _ = store.save(&cfg.borrow());
+                        let lang = cfg.borrow().language;
                         f_drawer.refresh();
                         toast_fn(if protected {
-                            format!("@{norm} protegido contra Auto-Unfollow.")
+                            format!(
+                                "@{norm} {}",
+                                i18n::tr(
+                                    lang,
+                                    "protegido contra Auto-Unfollow.",
+                                    "protected from Auto-Unfollow."
+                                )
+                            )
                         } else {
-                            format!("@{norm} removido da lista de protegidos.")
+                            format!(
+                                "@{norm} {}",
+                                i18n::tr(
+                                    lang,
+                                    "removido da lista de protegidos.",
+                                    "removed from the protected list."
+                                )
+                            )
                         });
                     }
                     UiAction::SyncFollowersSnapshot {
@@ -2355,14 +2584,24 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                         }
                         wv.navigate_section(NavSection::Direct);
                         toast_fn(
-                            "Mensagem copiada para encaminhar — selecione o destinatário no Direct."
-                                .to_owned(),
+                            i18n::tr(
+                                cfg.borrow().language,
+                                "Mensagem copiada para encaminhar — selecione o destinatário no Direct.",
+                                "Message copied for forwarding — select the recipient in Direct.",
+                            )
+                            .to_owned(),
                         );
                     }
                     UiAction::CopyToClipboard { kind, text } => {
                         match copy_text_to_clipboard(&text) {
-                            Ok(()) => toast_fn(format!("Copiado ({kind}).")),
-                            Err(err) => toast_fn(format!("Erro ao copiar: {err}")),
+                            Ok(()) => toast_fn(format!(
+                                "{} ({kind}).",
+                                i18n::tr(cfg.borrow().language, "Copiado", "Copied")
+                            )),
+                            Err(err) => toast_fn(format!(
+                                "{}: {err}",
+                                i18n::tr(cfg.borrow().language, "Erro ao copiar", "Copy error")
+                            )),
                         }
                     }
                     UiAction::OpenExternalUrl(url) => {
@@ -2372,13 +2611,27 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             url
                         };
                         if let Err(err) = open_external_url(&final_url) {
-                            toast_fn(format!("Erro ao abrir link: {err}"));
+                            toast_fn(format!(
+                                "{}: {err}",
+                                i18n::tr(
+                                    cfg.borrow().language,
+                                    "Erro ao abrir link",
+                                    "Error opening link"
+                                )
+                            ));
                         }
                     }
                     UiAction::ShowToast { message, .. } => toast_fn(message),
                     UiAction::ClearCache => {
                         wv.clear_active_cache();
-                        toast_fn("Cache do WebView limpo.".to_owned());
+                        toast_fn(
+                            i18n::tr(
+                                cfg.borrow().language,
+                                "Cache do WebView limpo.",
+                                "WebView cache cleared.",
+                            )
+                            .to_owned(),
+                        );
                     }
                     UiAction::Quit => {
                         let _ = store.save(&cfg.borrow());
@@ -2495,16 +2748,15 @@ fn sync_topbar_visuals(
         || config.ghost_direct
         || config.anti_typing
         || config.hide_online_status;
-    let is_en = config.language == crate::core::config::Language::En;
     if any_ghost {
         ghost_pill_btn.add_css_class("ghost-on");
         ghost_dot.set_visible(true);
-        ghost_top_lbl.set_text(if is_en { "Ghost" } else { "Fantasma" });
+        ghost_top_lbl.set_text(i18n::tr(config.language, "Fantasma", "Ghost"));
         update_icon_image(ghost_top_img, IconName::Ghost, 15, &p.accent);
     } else {
         ghost_pill_btn.remove_css_class("ghost-on");
         ghost_dot.set_visible(false);
-        ghost_top_lbl.set_text("Normal");
+        ghost_top_lbl.set_text(i18n::tr(config.language, "Normal", "Normal"));
         update_icon_image(ghost_top_img, IconName::Ghost, 15, &p.text_secondary);
     }
 }
@@ -2548,6 +2800,7 @@ fn tray_state_from(config: &AppConfig, visible: bool, active_downloads: u32) -> 
             },
             active_account_label(config)
         ),
+        language: config.language,
     }
 }
 
@@ -2719,21 +2972,31 @@ impl ViewOnceCtx {
                     if !archived.reused_existing {
                         ctx.bump_vault_counter_and_refresh();
                         if c.anti_view_once_download {
-                            let is_en = c.language == crate::core::config::Language::En;
-                            ctx.emit_toast(if is_en {
-                                format!("Anti-View Once: media from {sender} archived in Vault.")
-                            } else {
-                                format!("Anti-View Once: mídia de {sender} arquivada no Cofre.")
-                            });
+                            ctx.emit_toast(format!(
+                                "{} {sender} {}",
+                                i18n::tr(
+                                    c.language,
+                                    "Anti-View Once: mídia de",
+                                    "Anti-View Once: media from"
+                                ),
+                                i18n::tr(
+                                    c.language,
+                                    "arquivada no Cofre.",
+                                    "archived in the Vault."
+                                )
+                            ));
                             if c.notifications_enabled {
                                 let _ = ctx.vault.notify(
                                     NotificationKind::ViewOnceCaptured,
-                                    if is_en {
-                                        "Temporary media saved"
-                                    } else {
-                                        "Mídia temporária salva"
-                                    },
-                                    &format!("{} {sender}", if is_en { "From" } else { "De" }),
+                                    i18n::tr(
+                                        c.language,
+                                        "Mídia temporária salva",
+                                        "Temporary media saved",
+                                    ),
+                                    &format!(
+                                        "{} {sender}",
+                                        i18n::tr(c.language, "De", "From")
+                                    ),
                                 );
                             }
                         }
@@ -2838,7 +3101,11 @@ impl ViewOnceCtx {
             .or_else(|| (!has_web_source).then(|| local_captures.first()).flatten());
 
             if let Some(cap) = existing {
-                self.emit_toast(format!("Mídia salva em: {}", cap.local_path));
+                self.emit_toast(format!(
+                    "{} {}",
+                    i18n::tr(c.language, "Mídia salva em:", "Media saved to:"),
+                    cap.local_path
+                ));
                 return;
             }
 
@@ -2862,7 +3129,12 @@ impl ViewOnceCtx {
                     custom_dir: Some(c.download_dir.clone()),
                     proxy: active_account_proxy(&c),
                 };
-                self.emit_toast("Baixando mídia temporária...");
+                let lang = c.language;
+                self.emit_toast(i18n::tr(
+                    lang,
+                    "Baixando mídia temporária...",
+                    "Downloading temporary media...",
+                ));
                 let ctx = self.clone();
                 let vault_bg = self.vault.clone();
                 let (res_tx, res_rx) = async_channel::bounded(1);
@@ -2878,12 +3150,24 @@ impl ViewOnceCtx {
                             }
                             ctx.dispatch_thread_status(&account_id, &thread_id, &all_ids);
                             ctx.emit_toast(format!(
-                                "Mídia temporária salva em: {}",
+                                "{} {}",
+                                i18n::tr(
+                                    lang,
+                                    "Mídia temporária salva em:",
+                                    "Temporary media saved to:"
+                                ),
                                 archived.capture.local_path
                             ));
                         }
                         Ok(Err(err)) => {
-                            ctx.emit_toast(format!("Erro ao baixar mídia temporária: {err}"));
+                            ctx.emit_toast(format!(
+                                "{}: {err}",
+                                i18n::tr(
+                                    lang,
+                                    "Erro ao baixar mídia temporária",
+                                    "Error downloading temporary media"
+                                )
+                            ));
                         }
                         Err(_) => {}
                     }
@@ -2893,23 +3177,33 @@ impl ViewOnceCtx {
 
             if use_mobile {
                 let ctx = self.clone();
-                self.emit_toast("Buscando mídia temporária via API móvel...");
+                let lang = c.language;
+                self.emit_toast(i18n::tr(
+                    lang,
+                    "Buscando mídia temporária via API móvel...",
+                    "Fetching temporary media via mobile API...",
+                ));
                 glib::MainContext::default().spawn_local(async move {
                     match ctx.fetch_mobile_and_archive(&account_id, &fallback_ctx).await {
                         Ok(MobileArchiveOutcome::Archived(captures)) => {
                             if let Some(first) = captures.first() {
                                 ctx.emit_toast(format!(
-                                    "Mídia temporária salva em: {}",
+                                    "{} {}",
+                                    i18n::tr(
+                                        lang,
+                                        "Mídia temporária salva em:",
+                                        "Temporary media saved to:"
+                                    ),
                                     first.local_path
                                 ));
                             }
                         }
                         Ok(MobileArchiveOutcome::Empty { report }) => {
-                            let (_, msg) = format_empty_mobile_report(&report);
+                            let (_, msg) = format_empty_mobile_report(lang, &report);
                             ctx.emit_toast(msg);
                         }
                         Err(err) => {
-                            let (_, msg) = format_mobile_error_pt(&err);
+                            let (_, msg) = format_mobile_error(lang, &err);
                             ctx.emit_toast(msg);
                         }
                     }
@@ -2918,8 +3212,16 @@ impl ViewOnceCtx {
             }
 
             self.viewer.show_withheld(
-                "URL ocultada pelo Instagram Web",
-                "O Instagram Web ocultou a URL desta mídia temporária. Clique em \"Buscar via API móvel\" para recuperar e salvar mídias ainda não visualizadas.",
+                i18n::tr(
+                    c.language,
+                    "URL ocultada pelo Instagram Web",
+                    "URL hidden by Instagram Web",
+                ),
+                i18n::tr(
+                    c.language,
+                    "O Instagram Web ocultou a URL desta mídia temporária. Clique em \"Buscar via API móvel\" para recuperar e salvar mídias ainda não visualizadas.",
+                    "Instagram Web hid the URL for this temporary media. Click \"Fetch via mobile API\" to recover and save media not yet viewed.",
+                ),
                 (!self.is_demo).then_some(fallback_ctx),
             );
             return;
@@ -2948,7 +3250,11 @@ impl ViewOnceCtx {
 
         // Step 2: JS supplied a web CDN URL or DASH manifest -> archive locally in Rust, then display.
         if has_web_source {
-            let token = self.viewer.begin_request("Baixando mídia temporária...");
+            let token = self.viewer.begin_request(i18n::tr(
+                c.language,
+                "Baixando mídia temporária...",
+                "Downloading temporary media...",
+            ));
             let capture_id = message_id
                 .clone()
                 .filter(|s| !s.trim().is_empty())
@@ -2969,6 +3275,7 @@ impl ViewOnceCtx {
                 proxy: active_account_proxy(&c),
             };
 
+            let lang = c.language;
             let ctx = self.clone();
             let vault_bg = self.vault.clone();
             let (res_tx, res_rx) = async_channel::bounded(1);
@@ -3022,9 +3329,23 @@ impl ViewOnceCtx {
                             ctx.run_mobile_fetch_for_viewer_token(token, fallback_ctx);
                         } else {
                             ctx.viewer.show_error(
-                                "Não foi possível baixar a mídia da sessão web",
+                                i18n::tr(
+                                    lang,
+                                    "Não foi possível baixar a mídia da sessão web",
+                                    "Could not download media from the web session",
+                                ),
                                 &format!(
-                                    "A URL temporária pode ter expirado ou sido bloqueada ({err}). Tente buscar novamente via API móvel."
+                                    "{} ({err}). {}",
+                                    i18n::tr(
+                                        lang,
+                                        "A URL temporária pode ter expirado ou sido bloqueada",
+                                        "The temporary URL may have expired or been blocked"
+                                    ),
+                                    i18n::tr(
+                                        lang,
+                                        "Tente buscar novamente via API móvel.",
+                                        "Try fetching again via the mobile API."
+                                    )
                                 ),
                                 (!ctx.is_demo).then_some(fallback_ctx),
                             );
@@ -3045,14 +3366,30 @@ impl ViewOnceCtx {
         // Step 4: No web URL available yet -> honest withheld state with explicit one-click mobile button.
         if self.is_demo {
             self.viewer.show_withheld(
-                "Nenhuma mídia temporária nesta conversa (Demo)",
-                "Clique em \"Simular View-Once\" ou \"Simular Frame DGW\" no sandbox para testar a captura e visualização.",
+                i18n::tr(
+                    c.language,
+                    "Nenhuma mídia temporária nesta conversa (Demo)",
+                    "No temporary media in this conversation (Demo)",
+                ),
+                i18n::tr(
+                    c.language,
+                    "Clique em \"Simular View-Once\" ou \"Simular Frame DGW\" no sandbox para testar a captura e visualização.",
+                    "Click \"Simulate View-Once\" or \"Simulate DGW Frame\" in the sandbox to test capture and viewing.",
+                ),
                 None,
             );
         } else {
             self.viewer.show_withheld(
-                "URL ocultada pelo Instagram Web",
-                "O Instagram Web não incluiu a URL desta mídia temporária. Clique em \"Buscar via API móvel\" para consultar mídias ainda não visualizadas sob demanda (somente leitura, sem marcar como vista).",
+                i18n::tr(
+                    c.language,
+                    "URL ocultada pelo Instagram Web",
+                    "URL hidden by Instagram Web",
+                ),
+                i18n::tr(
+                    c.language,
+                    "O Instagram Web não incluiu a URL desta mídia temporária. Clique em \"Buscar via API móvel\" para consultar mídias ainda não visualizadas sob demanda (somente leitura, sem marcar como vista).",
+                    "Instagram Web did not include the URL for this temporary media. Click \"Fetch via mobile API\" to query media not yet viewed on demand (read-only, without marking it as seen).",
+                ),
                 Some(fallback_ctx),
             );
         }
@@ -3066,7 +3403,10 @@ impl ViewOnceCtx {
         peer_hints: Vec<String>,
         allow_mobile_fallback: bool,
     ) {
-        let account_id = self.config.borrow().active_account_id.clone();
+        let (account_id, lang) = {
+            let cfg = self.config.borrow();
+            (cfg.active_account_id.clone(), cfg.language)
+        };
         let all_ids = collect_thread_ids(&thread_id, &thread_aliases);
         let captures = self
             .vault
@@ -3114,7 +3454,7 @@ impl ViewOnceCtx {
                         });
                     }
                     Ok(MobileArchiveOutcome::Empty { report }) => {
-                        let (_, msg) = format_empty_mobile_report(&report);
+                        let (_, msg) = format_empty_mobile_report(lang, &report);
                         ctx.webview.dispatch(&RustCommand::ViewOnceResolveResult {
                             request_id,
                             thread_id,
@@ -3125,7 +3465,7 @@ impl ViewOnceCtx {
                         });
                     }
                     Err(err) => {
-                        let (_, msg) = format_mobile_error_pt(&err);
+                        let (_, msg) = format_mobile_error(lang, &err);
                         let retryable = !matches!(err, MobileFetchError::CircuitBreakerTripped { .. });
                         ctx.webview.dispatch(&RustCommand::ViewOnceResolveResult {
                             request_id,
@@ -3154,6 +3494,7 @@ impl ViewOnceCtx {
     fn handle_open_vault_capture(&self, capture_id: String) {
         let c = self.config.borrow().clone();
         let account_id = c.active_account_id.clone();
+        let lang = c.language;
 
         let cap = match self
             .vault
@@ -3161,7 +3502,11 @@ impl ViewOnceCtx {
         {
             Ok(Some(found)) => found,
             _ => {
-                self.emit_toast("Captura não encontrada no Cofre.");
+                self.emit_toast(i18n::tr(
+                    c.language,
+                    "Captura não encontrada no Cofre.",
+                    "Capture not found in the Vault.",
+                ));
                 return;
             }
         };
@@ -3203,14 +3548,22 @@ impl ViewOnceCtx {
 
         if cap.source_url.trim().is_empty() {
             self.viewer.show_error(
-                "Arquivo local ausente",
-                "Esta captura foi registrada sem arquivo local salvo em disco e sem URL disponível.",
+                i18n::tr(c.language, "Arquivo local ausente", "Local file missing"),
+                i18n::tr(
+                    c.language,
+                    "Esta captura foi registrada sem arquivo local salvo em disco e sem URL disponível.",
+                    "This capture was recorded without a local file on disk and without an available URL.",
+                ),
                 fallback_ctx,
             );
             return;
         }
 
-        let token = self.viewer.begin_request("Baixando mídia salva no Cofre...");
+        let token = self.viewer.begin_request(i18n::tr(
+            c.language,
+            "Baixando mídia salva no Cofre...",
+            "Downloading media saved in the Vault...",
+        ));
         let input = ArchiveViewOnceInput {
             account_id: account_id.clone(),
             capture_id: cap.capture_id.clone(),
@@ -3254,9 +3607,18 @@ impl ViewOnceCtx {
                         return;
                     }
                     ctx.viewer.show_error(
-                        "Mídia não disponível localmente",
+                        i18n::tr(
+                            lang,
+                            "Mídia não disponível localmente",
+                            "Media not available locally",
+                        ),
                         &format!(
-                            "O arquivo não estava em disco e a URL original já expirou ({err})."
+                            "{} ({err}).",
+                            i18n::tr(
+                                lang,
+                                "O arquivo não estava em disco e a URL original já expirou",
+                                "The file was not on disk and the original URL has expired"
+                            )
                         ),
                         fallback_ctx,
                     );
@@ -3267,22 +3629,36 @@ impl ViewOnceCtx {
     }
 
     fn trigger_mobile_fetch_for_viewer(&self, fb_ctx: MobileFallbackContext) {
+        let lang = self.config.borrow().language;
         if self.is_demo {
             self.viewer.show_withheld(
-                "API móvel indisponível no modo Demo",
-                "O fallback via API móvel só funciona com uma conta real autenticada no Instagram.",
+                i18n::tr(
+                    lang,
+                    "API móvel indisponível no modo Demo",
+                    "Mobile API unavailable in Demo mode",
+                ),
+                i18n::tr(
+                    lang,
+                    "O fallback via API móvel só funciona com uma conta real autenticada no Instagram.",
+                    "The mobile API fallback only works with a real authenticated Instagram account.",
+                ),
                 None,
             );
             return;
         }
-        let token = self
-            .viewer
-            .begin_request("Buscando mídia temporária via API móvel...");
+        let token = self.viewer.begin_request(i18n::tr(
+            lang,
+            "Buscando mídia temporária via API móvel...",
+            "Fetching temporary media via mobile API...",
+        ));
         self.run_mobile_fetch_for_viewer_token(token, fb_ctx);
     }
 
     fn run_mobile_fetch_for_viewer_token(&self, token: u64, fb_ctx: MobileFallbackContext) {
-        let account_id = self.config.borrow().active_account_id.clone();
+        let (account_id, lang) = {
+            let cfg = self.config.borrow();
+            (cfg.active_account_id.clone(), cfg.language)
+        };
         let ctx = self.clone();
         glib::MainContext::default().spawn_local(async move {
             match ctx.fetch_mobile_and_archive(&account_id, &fb_ctx).await {
@@ -3325,7 +3701,7 @@ impl ViewOnceCtx {
                     if !ctx.viewer.is_request_current(token) {
                         return;
                     }
-                    let (title, msg) = format_empty_mobile_report(&report);
+                    let (title, msg) = format_empty_mobile_report(lang, &report);
                     let retry = (!report.thread_matched).then_some(fb_ctx);
                     ctx.viewer.show_withheld(title, &msg, retry);
                 }
@@ -3333,7 +3709,7 @@ impl ViewOnceCtx {
                     if !ctx.viewer.is_request_current(token) {
                         return;
                     }
-                    let (title, msg) = format_mobile_error_pt(&err);
+                    let (title, msg) = format_mobile_error(lang, &err);
                     let retry = match err {
                         MobileFetchError::CircuitBreakerTripped { .. }
                         | MobileFetchError::MissingSession => None,
@@ -3387,10 +3763,12 @@ impl ViewOnceCtx {
             let _ = fetch_tx.send(res).await;
         });
 
-        let report = fetch_rx
-            .recv()
-            .await
-            .map_err(|_| MobileFetchError::Network("canal interno encerrado".to_owned()))??;
+        let lang = self.config.borrow().language;
+        let report = fetch_rx.recv().await.map_err(|_| {
+            MobileFetchError::Network(
+                i18n::tr(lang, "canal interno encerrado", "internal channel closed").to_owned(),
+            )
+        })??;
 
         if report.items.is_empty() {
             return Ok(MobileArchiveOutcome::Empty { report });
@@ -3454,10 +3832,11 @@ impl ViewOnceCtx {
             let _ = arch_tx.send((archived_caps, newly_saved)).await;
         });
 
-        let (captures, newly_saved) = arch_rx
-            .recv()
-            .await
-            .map_err(|_| MobileFetchError::Network("falha ao arquivar mídia".to_owned()))?;
+        let (captures, newly_saved) = arch_rx.recv().await.map_err(|_| {
+            MobileFetchError::Network(
+                i18n::tr(lang, "falha ao arquivar mídia", "failed to archive media").to_owned(),
+            )
+        })?;
 
         if self.config.borrow().active_account_id == account_id {
             if newly_saved > 0 {
@@ -3474,7 +3853,12 @@ impl ViewOnceCtx {
 
         if captures.is_empty() {
             return Err(MobileFetchError::Network(
-                "o Instagram retornou itens temporários, mas o download da mídia falhou".to_owned(),
+                i18n::tr(
+                    lang,
+                    "o Instagram retornou itens temporários, mas o download da mídia falhou",
+                    "Instagram returned temporary items, but the media download failed",
+                )
+                .to_owned(),
             ));
         }
 
@@ -3560,64 +3944,158 @@ fn find_matching_capture_index(
     None
 }
 
-fn format_empty_mobile_report(report: &MobileFetchReport) -> (&'static str, String) {
+fn format_empty_mobile_report(
+    lang: crate::core::config::Language,
+    report: &MobileFetchReport,
+) -> (&'static str, String) {
     if report.sent_by_viewer_count > 0 && report.expired_or_seen_count == 0 {
         (
-            "Mídia enviada por você",
-            "O servidor do Instagram não disponibiliza novamente fotos ou vídeos de visualização única enviados pela própria conta."
-                .to_owned(),
+            i18n::tr(lang, "Mídia enviada por você", "Media sent by you"),
+            i18n::tr(
+                lang,
+                "O servidor do Instagram não disponibiliza novamente fotos ou vídeos de visualização única enviados pela própria conta.",
+                "Instagram does not make view-once photos or videos sent by your own account available again.",
+            )
+            .to_owned(),
         )
     } else if report.expired_or_seen_count > 0 {
         (
-            "Mídia já visualizada ou expirada",
-            "O servidor do Instagram informou que esta mídia de visualização única já foi aberta ou expirou e não está mais disponível."
-                .to_owned(),
+            i18n::tr(
+                lang,
+                "Mídia já visualizada ou expirada",
+                "Media already viewed or expired",
+            ),
+            i18n::tr(
+                lang,
+                "O servidor do Instagram informou que esta mídia de visualização única já foi aberta ou expirou e não está mais disponível.",
+                "Instagram reported that this view-once media was already opened or has expired and is no longer available.",
+            )
+            .to_owned(),
         )
     } else if !report.thread_matched {
         (
-            "Conversa fora da caixa recente",
-            "Esta conversa não apareceu entre as 10 conversas mais recentes da API móvel. Se a mídia ainda não foi aberta, recarregue a conversa e tente novamente."
-                .to_owned(),
+            i18n::tr(
+                lang,
+                "Conversa fora da caixa recente",
+                "Conversation outside recent inbox",
+            ),
+            i18n::tr(
+                lang,
+                "Esta conversa não apareceu entre as 10 conversas mais recentes da API móvel. Se a mídia ainda não foi aberta, recarregue a conversa e tente novamente.",
+                "This conversation did not appear among the 10 most recent mobile API conversations. If the media has not been opened yet, reload the conversation and try again.",
+            )
+            .to_owned(),
         )
     } else {
         (
-            "Nenhuma mídia temporária pendente",
-            "Não há fotos ou vídeos de visualização única não abertos nesta conversa. Mídias já visualizadas ou enviadas por você não ficam mais disponíveis nos servidores do Instagram."
-                .to_owned(),
+            i18n::tr(
+                lang,
+                "Nenhuma mídia temporária pendente",
+                "No pending temporary media",
+            ),
+            i18n::tr(
+                lang,
+                "Não há fotos ou vídeos de visualização única não abertos nesta conversa. Mídias já visualizadas ou enviadas por você não ficam mais disponíveis nos servidores do Instagram.",
+                "There are no unopened view-once photos or videos in this conversation. Media already viewed or sent by you is no longer available on Instagram servers.",
+            )
+            .to_owned(),
         )
     }
 }
 
-fn format_mobile_error_pt(err: &MobileFetchError) -> (&'static str, String) {
+fn format_mobile_error(
+    lang: crate::core::config::Language,
+    err: &MobileFetchError,
+) -> (&'static str, String) {
     match err {
         MobileFetchError::MissingSession => (
-            "Sessão do Instagram não encontrada",
-            "Faça login na sua conta do Instagram primeiro para disponibilizar os cookies de sessão."
-                .to_owned(),
+            i18n::tr(
+                lang,
+                "Sessão do Instagram não encontrada",
+                "Instagram session not found",
+            ),
+            i18n::tr(
+                lang,
+                "Faça login na sua conta do Instagram primeiro para disponibilizar os cookies de sessão.",
+                "Log in to your Instagram account first so session cookies are available.",
+            )
+            .to_owned(),
         ),
         MobileFetchError::CooldownActive { retry_after_secs } => (
-            "Aguarde antes de tentar novamente",
+            i18n::tr(
+                lang,
+                "Aguarde antes de tentar novamente",
+                "Wait before trying again",
+            ),
             format!(
-                "Proteção anti-limite ativa. Tente buscar via API móvel novamente em {retry_after_secs}s."
+                "{} {retry_after_secs}s.",
+                i18n::tr(
+                    lang,
+                    "Proteção anti-limite ativa. Tente buscar via API móvel novamente em",
+                    "Rate-limit protection is active. Try the mobile API again in",
+                )
             ),
         ),
         MobileFetchError::CircuitBreakerTripped { reason } => (
-            "Fallback móvel pausado por segurança",
+            i18n::tr(
+                lang,
+                "Fallback móvel pausado por segurança",
+                "Mobile fallback paused for safety",
+            ),
             format!(
-                "O Instagram retornou um alerta de segurança ({reason}). O fallback via API móvel foi pausado nesta sessão para proteger sua conta."
+                "{} ({reason}). {}",
+                i18n::tr(
+                    lang,
+                    "O Instagram retornou um alerta de segurança",
+                    "Instagram returned a security alert",
+                ),
+                i18n::tr(
+                    lang,
+                    "O fallback via API móvel foi pausado nesta sessão para proteger sua conta.",
+                    "The mobile API fallback was paused for this session to protect your account.",
+                )
             ),
         ),
         MobileFetchError::HttpStatus { status, detail } => (
-            "Erro na resposta da API móvel",
-            format!("O Instagram retornou HTTP {status}: {detail}."),
+            i18n::tr(
+                lang,
+                "Erro na resposta da API móvel",
+                "Mobile API response error",
+            ),
+            format!(
+                "{} HTTP {status}: {detail}.",
+                i18n::tr(lang, "O Instagram retornou", "Instagram returned")
+            ),
         ),
         MobileFetchError::Network(msg) => (
-            "Erro de rede ao consultar API móvel",
-            format!("Não foi possível concluir a requisição: {msg}."),
+            i18n::tr(
+                lang,
+                "Erro de rede ao consultar API móvel",
+                "Network error querying mobile API",
+            ),
+            format!(
+                "{} {msg}.",
+                i18n::tr(
+                    lang,
+                    "Não foi possível concluir a requisição:",
+                    "Could not complete the request:"
+                )
+            ),
         ),
         MobileFetchError::Parse(msg) => (
-            "Resposta inesperada do Instagram",
-            format!("Não foi possível interpretar os dados recebidos: {msg}."),
+            i18n::tr(
+                lang,
+                "Resposta inesperada do Instagram",
+                "Unexpected response from Instagram",
+            ),
+            format!(
+                "{} {msg}.",
+                i18n::tr(
+                    lang,
+                    "Não foi possível interpretar os dados recebidos:",
+                    "Could not parse the received data:"
+                )
+            ),
         ),
     }
 }
@@ -3744,7 +4222,11 @@ mod tests {
     #[test]
     fn parse_public_og_profile_distinguishes_existing_from_deleted() {
         let active_html = r#"<html><head><meta property="og:title" content="Instagram (&#064;instagram) &#x2022; Instagram photos and videos" /><meta property="og:description" content="684M Followers, 181 Following, 8,663 Posts" /></head></html>"#;
-        let parsed = parse_public_og_profile(active_html, "instagram");
+        let parsed = parse_public_og_profile(
+            active_html,
+            "instagram",
+            crate::core::config::Language::PtBr,
+        );
         assert!(matches!(
             parsed,
             PublicProfileProbe::Exists {
@@ -3755,7 +4237,11 @@ mod tests {
 
         let missing_html = r#"<html><head><title>Instagram</title></head><body></body></html>"#;
         assert_eq!(
-            parse_public_og_profile(missing_html, "ghost_user_999"),
+            parse_public_og_profile(
+                missing_html,
+                "ghost_user_999",
+                crate::core::config::Language::PtBr
+            ),
             PublicProfileProbe::NotFound
         );
     }
@@ -3775,18 +4261,20 @@ mod tests {
             error: None,
         };
 
+        let lang = crate::core::config::Language::PtBr;
         let (t1, _, alert1) = evaluate_block_verdict(
             &missing_auth,
             &PublicProfileProbe::Exists {
                 og_title: "Fulano (@fulano) • Instagram photos and videos".to_owned(),
                 og_description: Some("100 Followers".to_owned()),
             },
+            lang,
         );
         assert!(t1.contains("bloqueado"));
         assert!(alert1);
 
         let (t2, _, alert2) =
-            evaluate_block_verdict(&missing_auth, &PublicProfileProbe::NotFound);
+            evaluate_block_verdict(&missing_auth, &PublicProfileProbe::NotFound, lang);
         assert!(t2.contains("apagou") || t2.contains("desativou"));
         assert!(!alert2);
 
@@ -3799,7 +4287,7 @@ mod tests {
             ..missing_auth
         };
         let (t3, d3, alert3) =
-            evaluate_block_verdict(&active_auth, &PublicProfileProbe::Skipped);
+            evaluate_block_verdict(&active_auth, &PublicProfileProbe::Skipped, lang);
         assert!(t3.contains("ativo") && t3.contains("não bloqueou"));
         assert!(d3.contains("500 seguidores"));
         assert!(!alert3);

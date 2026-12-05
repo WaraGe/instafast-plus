@@ -7,9 +7,23 @@ use std::collections::BTreeMap;
 
 use crate::core::config::Language;
 
+/// Picks the localized text for `lang` (`pt` for PT-BR, `en` for English).
+///
+/// This is a lightweight helper for UI strings that are rendered at widget
+/// construction time and do not need a table lookup.
+pub fn tr<'a>(lang: Language, pt: &'a str, en: &'a str) -> &'a str {
+    match lang {
+        Language::PtBr => pt,
+        Language::En => en,
+    }
+}
+
 /// Detects the preferred interface language from environment variables
-/// (`LC_ALL`, `LC_MESSAGES`, `LANG`), defaulting to `pt-BR`.
+/// (`INSTAFAST_LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`), defaulting to `pt-BR`.
 pub fn detect_system_language() -> Language {
+    if let Ok(value) = std::env::var("INSTAFAST_LANGUAGE") {
+        return detect_language_from_tag(&value);
+    }
     for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
         if let Ok(val) = std::env::var(var)
             && !val.trim().is_empty()
