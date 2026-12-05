@@ -1,0 +1,42 @@
+name: Check upstream updates
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Korean branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/korean-localization
+          fetch-depth: 0
+      - name: Fetch original project updates
+        run: |
+          git remote add upstream https://github.com/lucasapolinarioo/instafast-plus.git
+          git fetch upstream main
+      - name: Merge upstream changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git merge --no-edit upstream/main
+      - name: Open update pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/upstream-sync
+          base: feature/korean-localization
+          delete-branch: true
+          title: "Sync latest upstream changes"
+          body: |
+            Automatically generated update from the original InstaFast Plus repository
+            (lucasapolinarioo/instafast-plus).
+
+            Review the changes and merge this PR to bring upstream updates into the Korean build.
