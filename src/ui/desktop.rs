@@ -1655,7 +1655,7 @@ fn process_local_media(
     let audio = if mux {
         let Some(audio) = rfd::FileDialog::new()
             .set_title("오디오 선택")
-             .add_filter("오디오", &["mp3", "m4a", "wav", "ogg", "aac", "opus"])
+            .add_filter("오디오", &["mp3", "m4a", "wav", "ogg", "aac", "opus"])
             .pick_file()
         else {
             return Ok(());
