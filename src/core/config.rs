@@ -564,6 +564,15 @@ impl ConfigStore {
                 AppConfig::default()
             }
         };
+        // Older releases persisted pt_br as the only default language and had no
+        // language picker. Upgrade that legacy default to Korean; preserve any
+        // explicitly selected English locale.
+        if config.language == Language::PtBr {
+            config.language = Language::Ko;
+        }
+        if config.translate_target_lang.eq_ignore_ascii_case("pt") {
+            config.translate_target_lang = "ko".to_owned();
+        }
         validate_and_clamp(&mut config);
         config
     }
