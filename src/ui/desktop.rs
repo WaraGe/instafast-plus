@@ -2307,6 +2307,8 @@ fn render_shell(
             if a.username_hint.trim().is_empty() {
                 if config.language == Language::En && a.display_name == "Principal" {
                     "Primary".to_owned()
+                } else if config.language == Language::Ko && a.display_name == "Principal" {
+                    "기본 계정".to_owned()
                 } else {
                     a.display_name.clone()
                 }
@@ -2317,6 +2319,8 @@ fn render_shell(
         .unwrap_or_else(|| {
             if config.language == Language::En {
                 "Primary".to_owned()
+            } else if config.language == Language::Ko {
+                "기본 계정".to_owned()
             } else {
                 "Principal".to_owned()
             }
@@ -2336,7 +2340,7 @@ fn render_shell(
         "profileSearch": extra.profile_search_results,
         "profileSearchError": extra.profile_search_error,
         "closeToTray": config.close_to_tray, "startInTray": config.start_minimized_to_tray,
-        "lang": if config.language == Language::En { "en" } else { "pt-BR" }
+        "lang": config.language.code()
     });
     report(shell.evaluate_script(&format!("render({state})")));
 }
