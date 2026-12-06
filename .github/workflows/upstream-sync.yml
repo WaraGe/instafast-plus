@@ -35,10 +35,9 @@ jobs:
           $headers = @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "WaraGe-InstaFast-Korean-Build" }
           $release = Invoke-RestMethod -Uri "https://api.github.com/repos/lucasapolinarioo/instafast-plus/releases/latest" -Headers $headers
           if ([string]::IsNullOrWhiteSpace($release.tag_name)) { throw "Could not determine the latest upstream release tag." }
-          $koreanTag = "korean-$($release.tag_name)"
           $exists = $false
           try {
-            $null = Invoke-RestMethod -Uri "https://api.github.com/repos/WaraGe/instafast-plus/releases/tags/$koreanTag" -Headers $headers
+            $null = Invoke-RestMethod -Uri "https://api.github.com/repos/WaraGe/instafast-plus/releases/tags/$($release.tag_name)" -Headers $headers
             $exists = $true
           } catch {
             $status = 0
@@ -104,11 +103,16 @@ jobs:
             fi
           done
 
+          # Keep automatic updates inside the Korean fork, not the original English release.
+          sed -i 's#https://api.github.com/repos/lucasapolinarioo/instafast-plus/releases/latest#https://api.github.com/repos/WaraGe/instafast-plus/releases/latest#' src/core/updater.rs
+          grep -q 'https://api.github.com/repos/WaraGe/instafast-plus/releases/latest' src/core/updater.rs
+          git add src/core/updater.rs
+
           # Preserve this maintained workflow after replaying the fork commits.
           git checkout "$old_head" -- .github/workflows/upstream-sync.yml
           git add .github/workflows/upstream-sync.yml
           if ! git diff --cached --quiet; then
-            git commit -m "Keep Korean upstream release automation"
+            git commit -m "Use Korean fork releases for updates and automation"
           fi
 
           git diff --check
@@ -132,12 +136,13 @@ jobs:
         shell: pwsh
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
-          $name = "InstaFast-Plus-$version-Korean-Windows-x64"
-          New-Item -Path "dist/$name" -ItemType Directory -Force | Out-Null
-          Copy-Item target/release/instafast-plus.exe, README.md, LICENSE "dist/$name/"
-          Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip" -Force
-          if (-not (Test-Path "dist/$name.zip")) { throw "ZIP package was not created." }
-          Write-Host "Release asset: dist/$name.zip"
+          $folder = "InstaFast-Plus-$version-Korean-Windows-x64"
+          $asset = "instafast-plus-v$version-windows-x86_64.zip"
+          New-Item -Path "dist/$folder" -ItemType Directory -Force | Out-Null
+          Copy-Item target/release/instafast-plus.exe, README.md, LICENSE "dist/$folder/"
+          Compress-Archive -Path "dist/$folder/*" -DestinationPath "dist/$asset" -Force
+          if (-not (Test-Path "dist/$asset")) { throw "ZIP package was not created." }
+          Write-Host "Release asset: dist/$asset"
 
       - name: Push tested Korean branch
         if: steps.sync.outputs.push_required == 'true'
@@ -152,13 +157,13 @@ jobs:
         if: steps.sync.outputs.changed == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: korean-${{ steps.release.outputs.tag }}
+          tag_name: ${{ steps.release.outputs.tag }}
           target_commitish: ${{ steps.sync.outputs.head }}
           name: InstaFast Plus ${{ steps.release.outputs.tag }} Korean Windows build
           body: |
             Korean Windows x64 build rebased onto upstream release ${{ steps.release.outputs.tag }}.
-            Korean localization is preserved. No paid translation API is used.
-            The single ZIP contains the executable and documentation directly.
+            Korean localization is preserved. In-app updates point to this Korean fork.
+            No paid translation API is used. The ZIP contains the executable and documentation directly.
           files: dist/*.zip
           draft: false
           prerelease: false
