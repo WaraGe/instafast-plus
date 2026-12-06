@@ -3,6 +3,7 @@ name: Sync upstream release, rebase Korean localization, and publish Windows ZIP
 on:
   push:
     branches:
+      - main
       - feature/korean-localization
     paths:
       - .github/workflows/upstream-sync.yml
@@ -27,20 +28,33 @@ jobs:
           ref: feature/korean-localization
           fetch-depth: 0
 
-      - name: Detect latest upstream release
+      - name: Detect latest upstream release and existing Korean build
         id: release
         shell: pwsh
         run: |
-          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/lucasapolinarioo/instafast-plus/releases/latest" -Headers @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "WaraGe-InstaFast-Korean-Build" }
+          $headers = @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "WaraGe-InstaFast-Korean-Build" }
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/lucasapolinarioo/instafast-plus/releases/latest" -Headers $headers
           if ([string]::IsNullOrWhiteSpace($release.tag_name)) { throw "Could not determine the latest upstream release tag." }
+          $koreanTag = "korean-$($release.tag_name)"
+          $exists = $false
+          try {
+            $null = Invoke-RestMethod -Uri "https://api.github.com/repos/WaraGe/instafast-plus/releases/tags/$koreanTag" -Headers $headers
+            $exists = $true
+          } catch {
+            $status = 0
+            if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
+            if ($status -ne 404) { throw }
+          }
           "tag=$($release.tag_name)" >> $env:GITHUB_OUTPUT
-          Write-Host "Latest upstream release: $($release.tag_name)"
+          "exists=$($exists.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          Write-Host "Upstream release: $($release.tag_name); Korean release exists: $exists"
 
       - name: Rebase Korean localization onto upstream release
         id: sync
         shell: bash
         env:
           UPSTREAM_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_EXISTS: ${{ steps.release.outputs.exists }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -52,8 +66,16 @@ jobs:
           target="$(git rev-parse "refs/tags/$UPSTREAM_TAG^{commit}")"
 
           if git merge-base --is-ancestor "$target" "$old_head"; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Korean branch already contains upstream release $UPSTREAM_TAG."
+            if [ "$RELEASE_EXISTS" = "true" ]; then
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              echo "Korean branch and release already contain $UPSTREAM_TAG."
+              exit 0
+            fi
+            echo "old_head=$old_head" >> "$GITHUB_OUTPUT"
+            echo "head=$old_head" >> "$GITHUB_OUTPUT"
+            echo "push_required=false" >> "$GITHUB_OUTPUT"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Upstream code is current; building the missing Korean release."
             exit 0
           fi
 
@@ -71,19 +93,18 @@ jobs:
             if git cherry-pick -X theirs "$commit"; then
               echo "Applied $commit"
             else
-              if git diff --cached --quiet; then
+              if [ -z "$(git diff --name-only --diff-filter=U)" ]; then
                 git cherry-pick --skip
                 echo "Skipped empty commit $commit"
               else
-                echo "Cherry-pick failed for $commit; stopping without pushing."
+                echo "Cherry-pick conflict in $commit; stopping without pushing."
                 git status --short
                 exit 1
               fi
             fi
           done
 
-          # Keep the currently maintained automation workflow, not an older copy
-          # replayed from the localization branch's history.
+          # Preserve this maintained workflow after replaying the fork commits.
           git checkout "$old_head" -- .github/workflows/upstream-sync.yml
           git add .github/workflows/upstream-sync.yml
           if ! git diff --cached --quiet; then
@@ -91,7 +112,10 @@ jobs:
           fi
 
           git diff --check
+          new_head="$(git rev-parse HEAD)"
           echo "old_head=$old_head" >> "$GITHUB_OUTPUT"
+          echo "head=$new_head" >> "$GITHUB_OUTPUT"
+          echo "push_required=true" >> "$GITHUB_OUTPUT"
           echo "changed=true" >> "$GITHUB_OUTPUT"
           echo "Rebased Korean localization onto $UPSTREAM_TAG."
 
@@ -116,7 +140,7 @@ jobs:
           Write-Host "Release asset: dist/$name.zip"
 
       - name: Push tested Korean branch
-        if: steps.sync.outputs.changed == 'true'
+        if: steps.sync.outputs.push_required == 'true'
         shell: bash
         env:
           OLD_HEAD: ${{ steps.sync.outputs.old_head }}
@@ -124,11 +148,12 @@ jobs:
           set -euo pipefail
           git push --force-with-lease="refs/heads/feature/korean-localization:$OLD_HEAD" origin HEAD:refs/heads/feature/korean-localization
 
-      - name: Publish GitHub Release
+      - name: Publish or update GitHub Release
         if: steps.sync.outputs.changed == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: korean-${{ steps.release.outputs.tag }}-build-${{ github.run_number }}
+          tag_name: korean-${{ steps.release.outputs.tag }}
+          target_commitish: ${{ steps.sync.outputs.head }}
           name: InstaFast Plus ${{ steps.release.outputs.tag }} Korean Windows build
           body: |
             Korean Windows x64 build rebased onto upstream release ${{ steps.release.outputs.tag }}.
