@@ -609,11 +609,17 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         Ok(())
                     }
                     Action::RemoveTrackedTarget { target_username } if !lock.is_locked() => {
-                        let account = options.config.active_account_id().unwrap_or("default");
+                        // `active_account_id` is a `String` field (not `Option`), and
+                        // `VaultService::remove_tracked_target` takes `&str` and returns
+                        // `VaultResult<()>`; the `match` arms evaluate to
+                        // `Result<(), anyhow::Error>`, so map via `anyhow::Error::from`.
                         options
                             .vault
-                            .remove_tracked_target(account, &target_username)
-                            .map_err(|err| err.to_string())
+                            .remove_tracked_target(
+                                &options.config.active_account_id,
+                                &target_username,
+                            )
+                            .map_err(anyhow::Error::from)
                     }
                     Action::StartUnfollow { usernames } if !lock.is_locked() => {
                         let acc = options.config.active_account_id.clone();
