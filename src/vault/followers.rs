@@ -53,6 +53,39 @@ CREATE INDEX IF NOT EXISTS idx_follower_snapshots_user
 
 CREATE INDEX IF NOT EXISTS idx_unfollow_events_rel
     ON unfollow_events(account_id, relationship);
+
+CREATE TABLE IF NOT EXISTS tracked_targets (
+    account_id TEXT NOT NULL DEFAULT 'primary',
+    target_username TEXT NOT NULL,
+    target_user_id TEXT NOT NULL DEFAULT '',
+    followers_count INTEGER NOT NULL DEFAULT 0,
+    following_count INTEGER NOT NULL DEFAULT 0,
+    has_baseline INTEGER NOT NULL DEFAULT 0,
+    last_synced_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, target_username)
+);
+
+CREATE TABLE IF NOT EXISTS tracked_target_snapshots (
+    account_id TEXT NOT NULL DEFAULT 'primary',
+    target_username TEXT NOT NULL,
+    relationship TEXT NOT NULL,
+    username TEXT NOT NULL,
+    ig_user_id TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, target_username, relationship, username)
+);
+
+CREATE TABLE IF NOT EXISTS tracked_target_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL DEFAULT 'primary',
+    target_username TEXT NOT NULL,
+    actor_username TEXT NOT NULL,
+    event_kind TEXT NOT NULL,
+    detected_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_tracked_target_events_lookup
+    ON tracked_target_events(account_id, target_username, detected_at DESC, id DESC);
 "#;
 
 /// Idempotently ensures the additive `ig_user_id` column on `follower_snapshots`
@@ -1730,6 +1763,320 @@ fn map_unfollow_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<UnfollowEvent> 
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackedTargetSummary {
+    pub target_username: String,
+    pub target_user_id: String,
+    pub followers_count: u32,
+    pub following_count: u32,
+    pub has_baseline: bool,
+    pub last_synced_at: i64,
+    pub unfollowed_target_count: u32,
+    pub new_follower_count: u32,
+    pub target_unfollowed_count: u32,
+    pub target_followed_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackedTargetEvent {
+    pub id: i64,
+    pub target_username: String,
+    pub actor_username: String,
+    pub event_kind: String,
+    pub detected_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TargetSyncDiff {
+    pub target_username: String,
+    pub is_baseline: bool,
+    pub followers_count: usize,
+    pub following_count: usize,
+    pub unfollowed_target: Vec<String>,
+    pub new_followers: Vec<String>,
+    pub target_unfollowed: Vec<String>,
+    pub target_followed: Vec<String>,
+}
+
+/// Records a complete followers/following snapshot for a tracked target user and diffs it against the previous snapshot.
+pub fn record_target_snapshot(
+    db: &VaultDb,
+    account_id: &str,
+    target_username: &str,
+    target_user_id: Option<&str>,
+    followers: &[SyncUserEntry],
+    following: &[SyncUserEntry],
+) -> VaultResult<TargetSyncDiff> {
+    let acc = normalize_account_id(account_id);
+    let target = normalize_username(target_username);
+    let target_uid = normalize_user_id(target_user_id);
+    let now = now_unix();
+
+    let mut f_map: HashMap<String, String> = HashMap::with_capacity(followers.len());
+    for entry in followers {
+        let u = normalize_username(&entry.username);
+        if !u.is_empty() {
+            let uid = normalize_user_id(entry.user_id.as_deref());
+            f_map
+                .entry(u)
+                .and_modify(|cur| {
+                    if cur.is_empty() && !uid.is_empty() {
+                        *cur = uid.clone();
+                    }
+                })
+                .or_insert(uid);
+        }
+    }
+
+    let mut g_map: HashMap<String, String> = HashMap::with_capacity(following.len());
+    for entry in following {
+        let u = normalize_username(&entry.username);
+        if !u.is_empty() {
+            let uid = normalize_user_id(entry.user_id.as_deref());
+            g_map
+                .entry(u)
+                .and_modify(|cur| {
+                    if cur.is_empty() && !uid.is_empty() {
+                        *cur = uid.clone();
+                    }
+                })
+                .or_insert(uid);
+        }
+    }
+
+    let conn = db.conn();
+    let tx = conn.unchecked_transaction()?;
+
+    let prev_baseline: bool = tx
+        .query_row(
+            "SELECT has_baseline FROM tracked_targets WHERE account_id = ?1 AND target_username = ?2;",
+            params![&acc, &target],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+        .unwrap_or(0)
+        != 0;
+
+    let mut unfollowed_target = Vec::new();
+    let mut new_followers = Vec::new();
+    let mut target_unfollowed = Vec::new();
+    let mut target_followed = Vec::new();
+
+    if prev_baseline {
+        let mut prev_f = HashSet::new();
+        let mut prev_g = HashSet::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT relationship, username FROM tracked_target_snapshots WHERE account_id = ?1 AND target_username = ?2;",
+            )?;
+            let rows = stmt.query_map(params![&acc, &target], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (rel, uname) = row?;
+                if rel == "following" {
+                    prev_g.insert(uname);
+                } else {
+                    prev_f.insert(uname);
+                }
+            }
+        }
+
+        for old_f in &prev_f {
+            if !f_map.contains_key(old_f) {
+                unfollowed_target.push(old_f.clone());
+            }
+        }
+        for cur_f in f_map.keys() {
+            if !prev_f.contains(cur_f) {
+                new_followers.push(cur_f.clone());
+            }
+        }
+        for old_g in &prev_g {
+            if !g_map.contains_key(old_g) {
+                target_unfollowed.push(old_g.clone());
+            }
+        }
+        for cur_g in g_map.keys() {
+            if !prev_g.contains(cur_g) {
+                target_followed.push(cur_g.clone());
+            }
+        }
+
+        unfollowed_target.sort();
+        new_followers.sort();
+        target_unfollowed.sort();
+        target_followed.sort();
+
+        let mut ins_ev = tx.prepare(
+            "INSERT INTO tracked_target_events (account_id, target_username, actor_username, event_kind, detected_at) VALUES (?1, ?2, ?3, ?4, ?5);",
+        )?;
+        for u in &unfollowed_target {
+            ins_ev.execute(params![&acc, &target, u, "unfollowed_target", now])?;
+        }
+        for u in &new_followers {
+            ins_ev.execute(params![&acc, &target, u, "new_follower", now])?;
+        }
+        for u in &target_unfollowed {
+            ins_ev.execute(params![&acc, &target, u, "target_unfollowed", now])?;
+        }
+        for u in &target_followed {
+            ins_ev.execute(params![&acc, &target, u, "target_followed", now])?;
+        }
+    }
+
+    tx.execute(
+        "DELETE FROM tracked_target_snapshots WHERE account_id = ?1 AND target_username = ?2;",
+        params![&acc, &target],
+    )?;
+    {
+        let mut ins_snap = tx.prepare(
+            "INSERT INTO tracked_target_snapshots (account_id, target_username, relationship, username, ig_user_id, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6);",
+        )?;
+        for (uname, uid) in &f_map {
+            ins_snap.execute(params![&acc, &target, "follower", uname, uid, now])?;
+        }
+        for (uname, uid) in &g_map {
+            ins_snap.execute(params![&acc, &target, "following", uname, uid, now])?;
+        }
+    }
+
+    tx.execute(
+        "INSERT INTO tracked_targets (account_id, target_username, target_user_id, followers_count, following_count, has_baseline, last_synced_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6)
+         ON CONFLICT(account_id, target_username) DO UPDATE SET
+           target_user_id = CASE WHEN excluded.target_user_id != '' THEN excluded.target_user_id ELSE tracked_targets.target_user_id END,
+           followers_count = excluded.followers_count,
+           following_count = excluded.following_count,
+           has_baseline = 1,
+           last_synced_at = excluded.last_synced_at;",
+        params![
+            &acc,
+            &target,
+            &target_uid,
+            f_map.len() as i64,
+            g_map.len() as i64,
+            now
+        ],
+    )?;
+
+    tx.commit()?;
+
+    Ok(TargetSyncDiff {
+        target_username: target,
+        is_baseline: !prev_baseline,
+        followers_count: f_map.len(),
+        following_count: g_map.len(),
+        unfollowed_target,
+        new_followers,
+        target_unfollowed,
+        target_followed,
+    })
+}
+
+/// Lists all tracked target profiles for `account_id` along with event counts.
+pub fn list_tracked_targets(db: &VaultDb, account_id: &str) -> VaultResult<Vec<TrackedTargetSummary>> {
+    let acc = normalize_account_id(account_id);
+    let mut stmt = db.conn().prepare(
+        "SELECT
+            t.target_username,
+            t.target_user_id,
+            t.followers_count,
+            t.following_count,
+            t.has_baseline,
+            t.last_synced_at,
+            COALESCE((SELECT COUNT(*) FROM tracked_target_events e WHERE e.account_id = t.account_id AND e.target_username = t.target_username AND e.event_kind = 'unfollowed_target'), 0),
+            COALESCE((SELECT COUNT(*) FROM tracked_target_events e WHERE e.account_id = t.account_id AND e.target_username = t.target_username AND e.event_kind = 'new_follower'), 0),
+            COALESCE((SELECT COUNT(*) FROM tracked_target_events e WHERE e.account_id = t.account_id AND e.target_username = t.target_username AND e.event_kind = 'target_unfollowed'), 0),
+            COALESCE((SELECT COUNT(*) FROM tracked_target_events e WHERE e.account_id = t.account_id AND e.target_username = t.target_username AND e.event_kind = 'target_followed'), 0)
+         FROM tracked_targets t
+         WHERE t.account_id = ?1
+         ORDER BY t.last_synced_at DESC, t.target_username ASC;",
+    )?;
+    let rows = stmt.query_map(params![acc], |row| {
+        Ok(TrackedTargetSummary {
+            target_username: row.get(0)?,
+            target_user_id: row.get(1)?,
+            followers_count: row.get::<_, i64>(2)?.max(0) as u32,
+            following_count: row.get::<_, i64>(3)?.max(0) as u32,
+            has_baseline: row.get::<_, i64>(4)? != 0,
+            last_synced_at: row.get(5)?,
+            unfollowed_target_count: row.get::<_, i64>(6)?.max(0) as u32,
+            new_follower_count: row.get::<_, i64>(7)?.max(0) as u32,
+            target_unfollowed_count: row.get::<_, i64>(8)?.max(0) as u32,
+            target_followed_count: row.get::<_, i64>(9)?.max(0) as u32,
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+/// Lists follower/following change events for tracked targets.
+pub fn list_tracked_target_events(
+    db: &VaultDb,
+    account_id: &str,
+    target_username: Option<&str>,
+    event_kind: Option<&str>,
+    limit: usize,
+) -> VaultResult<Vec<TrackedTargetEvent>> {
+    let acc = normalize_account_id(account_id);
+    let lim = limit.clamp(1, 500) as i64;
+    let t_filter = target_username.map(normalize_username).filter(|s| !s.is_empty());
+    let k_filter = event_kind.map(str::trim).filter(|s| !s.is_empty());
+
+    let mut stmt = db.conn().prepare(
+        "SELECT id, target_username, actor_username, event_kind, detected_at
+         FROM tracked_target_events
+         WHERE account_id = ?1
+           AND (?2 IS NULL OR target_username = ?2)
+           AND (?3 IS NULL OR event_kind = ?3)
+         ORDER BY detected_at DESC, id DESC
+         LIMIT ?4;",
+    )?;
+    let rows = stmt.query_map(params![acc, t_filter, k_filter, lim], |row| {
+        Ok(TrackedTargetEvent {
+            id: row.get(0)?,
+            target_username: row.get(1)?,
+            actor_username: row.get(2)?,
+            event_kind: row.get(3)?,
+            detected_at: row.get(4)?,
+        })
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
+/// Removes a tracked target and its snapshots/events for `account_id`.
+pub fn remove_tracked_target(
+    db: &VaultDb,
+    account_id: &str,
+    target_username: &str,
+) -> VaultResult<()> {
+    let acc = normalize_account_id(account_id);
+    let target = normalize_username(target_username);
+    let tx = db.conn().unchecked_transaction()?;
+    tx.execute(
+        "DELETE FROM tracked_target_events WHERE account_id = ?1 AND target_username = ?2;",
+        params![&acc, &target],
+    )?;
+    tx.execute(
+        "DELETE FROM tracked_target_snapshots WHERE account_id = ?1 AND target_username = ?2;",
+        params![&acc, &target],
+    )?;
+    tx.execute(
+        "DELETE FROM tracked_targets WHERE account_id = ?1 AND target_username = ?2;",
+        params![&acc, &target],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2254,5 +2601,61 @@ mod tests {
             carol_outcome,
             ("skipped".to_owned(), Some("already_unfollowed".to_owned()))
         );
+    }
+
+    #[test]
+    fn target_tracker_detects_new_followers_unfollowers_and_target_unfollows() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = VaultDb::open(dir.path().join("vault.db"), b"test-key-32bytes-padded-00000001").unwrap();
+        ensure_schema(&db).unwrap();
+
+        let entry = |u: &str| SyncUserEntry {
+            username: u.to_owned(),
+            user_id: None,
+        };
+
+        let d1 = record_target_snapshot(
+            &db,
+            "primary",
+            "@Ana.Foto",
+            Some("100001"),
+            &[entry("alice"), entry("bob")],
+            &[entry("alice"), entry("carol")],
+        )
+        .unwrap();
+        assert!(d1.is_baseline);
+        assert!(d1.unfollowed_target.is_empty());
+        assert!(d1.new_followers.is_empty());
+        assert!(d1.target_unfollowed.is_empty());
+
+        // Second sync: bob unfollowed ana.foto, dave started following ana.foto, ana.foto unfollowed carol
+        let d2 = record_target_snapshot(
+            &db,
+            "primary",
+            "ana.foto",
+            Some("100001"),
+            &[entry("alice"), entry("dave")],
+            &[entry("alice"), entry("erin")],
+        )
+        .unwrap();
+        assert!(!d2.is_baseline);
+        assert_eq!(d2.unfollowed_target, vec!["bob"]);
+        assert_eq!(d2.new_followers, vec!["dave"]);
+        assert_eq!(d2.target_unfollowed, vec!["carol"]);
+        assert_eq!(d2.target_followed, vec!["erin"]);
+
+        let targets = list_tracked_targets(&db, "primary").unwrap();
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].target_username, "ana.foto");
+        assert_eq!(targets[0].unfollowed_target_count, 1);
+        assert_eq!(targets[0].new_follower_count, 1);
+        assert_eq!(targets[0].target_unfollowed_count, 1);
+        assert_eq!(targets[0].target_followed_count, 1);
+
+        let events = list_tracked_target_events(&db, "primary", Some("ana.foto"), None, 50).unwrap();
+        assert_eq!(events.len(), 4);
+
+        remove_tracked_target(&db, "primary", "ana.foto").unwrap();
+        assert!(list_tracked_targets(&db, "primary").unwrap().is_empty());
     }
 }

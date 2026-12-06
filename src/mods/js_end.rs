@@ -107,6 +107,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     onDownloadStatus: function () {{}},
     onSyncFollowers: function () {{}},
     onCancelFollowersSync: function () {{}},
+    onSyncTargetFollowers: function () {{}},
+    onCancelTargetFollowersSync: function () {{}},
     onUnfollowUsers: function () {{}},
     onPauseAutoUnfollow: function () {{}},
     onResumeAutoUnfollow: function () {{}},
@@ -2328,6 +2330,212 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
   }}
 
   bridge.onSyncFollowers(runFollowersSync);
+
+  // ── Target Profile Follower & Following Tracker ────────────────────────
+  let targetSyncRunning = false;
+  let targetSyncCancelled = false;
+
+  if (typeof bridge.onCancelTargetFollowersSync === "function") {{
+    bridge.onCancelTargetFollowersSync(function () {{
+      if (targetSyncRunning) {{
+        targetSyncCancelled = true;
+      }}
+    }});
+  }}
+
+  async function runTargetFollowersSync(cmd) {{
+    const rawTarget = String((cmd && cmd.target_username) || "")
+      .trim()
+      .replace(/^https?:\/\/(www\.)?instagram\.com\//i, "")
+      .replace(/^@+/, "")
+      .split(/[/?#]/)[0]
+      .trim()
+      .toLowerCase();
+    if (!rawTarget) return;
+
+    if (targetSyncRunning) {{
+      showToast(tr("A target sync is already running.", "Já existe uma sincronização de perfil em andamento."));
+      return;
+    }}
+    targetSyncRunning = true;
+    targetSyncCancelled = false;
+
+    let finalSent = false;
+    function emitTargetProgress(msg, finished, error) {{
+      if (finished) finalSent = true;
+      bridge.send({{
+        type: "target_followers_sync_progress",
+        target_username: rawTarget,
+        message: String(msg || ""),
+        finished: Boolean(finished),
+        error: Boolean(error)
+      }});
+    }}
+
+    try {{
+      if (IS_DEMO_SANDBOX) {{
+        const demoFollowers = [
+          {{ username: "lucas.dev", user_id: "100010" }},
+          {{ username: "rust.br", user_id: "100002" }}
+        ];
+        const demoFollowing = [
+          {{ username: "lucas.dev", user_id: "100010" }},
+          {{ username: "design.daily", user_id: "100003" }}
+        ];
+        bridge.send({{
+          type: "target_followers_sync",
+          target_username: rawTarget,
+          target_user_id: "100001",
+          followers: demoFollowers,
+          following: demoFollowing
+        }});
+        emitTargetProgress(tr("Demo target synced.", "Perfil demo sincronizado."), true, false);
+        return;
+      }}
+
+      emitTargetProgress(tr("Looking up @" + rawTarget + "...", "Consultando @" + rawTarget + "..."), false, false);
+      const wpResp = await apiFetch("/api/v1/users/web_profile_info/?username=" + encodeURIComponent(rawTarget), {{
+        credentials: "include",
+        redirect: "manual",
+        headers: igApiHeaders()
+      }});
+      const wpParsed = await parseIgJsonResponse(wpResp);
+      if (wpParsed.authRequired || wpParsed.status === 401 || wpParsed.status === 403) {{
+        const msg = tr("Session expired. Please log in to Instagram again.", "Sessão expirada. Faça login no Instagram novamente.");
+        emitTargetProgress(msg, true, true);
+        showToast(msg);
+        return;
+      }}
+      const u = wpParsed.ok && wpParsed.payload && wpParsed.payload.data && wpParsed.payload.data.user;
+      if (!u || !(u.id || u.pk)) {{
+        const msg = tr("Profile @" + rawTarget + " not found.", "Perfil @" + rawTarget + " não encontrado.");
+        emitTargetProgress(msg, true, true);
+        showToast(msg);
+        return;
+      }}
+      const targetUserId = String(u.id || u.pk);
+      const isPrivate = Boolean(u.is_private);
+      const followedByViewer = Boolean(u.followed_by_viewer);
+      const viewerId = getCookie("ds_user_id");
+      if (isPrivate && !followedByViewer && viewerId !== targetUserId) {{
+        const msg = tr("Profile @" + rawTarget + " is private and you don't follow it.", "Perfil @" + rawTarget + " é privado e você não o segue.");
+        emitTargetProgress(msg, true, true);
+        showToast(msg);
+        return;
+      }}
+
+      const reportedFollowers = u.edge_followed_by && typeof u.edge_followed_by.count === "number" ? u.edge_followed_by.count : null;
+      const reportedFollowing = u.edge_follow && typeof u.edge_follow.count === "number" ? u.edge_follow.count : null;
+      const retryDelaysMs = [4000, 8000, 16000];
+      const counts = {{ followers: 0, following: 0 }};
+      let aborted = false;
+
+      function emitCounts() {{
+        const fTot = reportedFollowers != null ? "/" + reportedFollowers : "";
+        const gTot = reportedFollowing != null ? "/" + reportedFollowing : "";
+        emitTargetProgress(
+          tr(
+            "Syncing @" + rawTarget + ": followers (" + counts.followers + fTot + ") · following (" + counts.following + gTot + ")...",
+            "Sincronizando @" + rawTarget + ": seguidores (" + counts.followers + fTot + ") · seguindo (" + counts.following + gTot + ")..."
+          ),
+          false,
+          false
+        );
+      }}
+
+      async function paginateTarget(kind) {{
+        const entries = [];
+        const seenUsers = new Set();
+        const seenCursors = new Set();
+        let maxId = "";
+        while (!targetSyncCancelled && !aborted) {{
+          let qs = "count=50";
+          if (maxId) qs += "&max_id=" + encodeURIComponent(maxId);
+          const url = "/api/v1/friendships/" + encodeURIComponent(targetUserId) + "/" + kind + "/?" + qs;
+          let parsed = null;
+          for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {{
+            if (targetSyncCancelled || aborted) return {{ ok: false, cancelled: true, entries: [] }};
+            const resp = await apiFetch(url, {{ credentials: "include", redirect: "manual", headers: igApiHeaders() }});
+            parsed = await parseIgJsonResponse(resp);
+            if (parsed.ok) break;
+            if (parsed.status === 429 && attempt < retryDelaysMs.length) {{
+              await sleepMs(retryDelaysMs[attempt]);
+              continue;
+            }}
+            aborted = true;
+            return {{ ok: false, cancelled: false, error: parsed.detail || ("HTTP " + (parsed.status || 0)), entries: [] }};
+          }}
+          const data = (parsed && parsed.payload) || {{}};
+          const users = Array.isArray(data.users) ? data.users : [];
+          for (let i = 0; i < users.length; i++) {{
+            const item = users[i];
+            const uname = item && item.username ? String(item.username).trim() : "";
+            if (!uname) continue;
+            const lower = uname.toLowerCase();
+            if (!seenUsers.has(lower)) {{
+              seenUsers.add(lower);
+              const pkStr = item.pk != null ? String(item.pk) : (item.id != null ? String(item.id) : null);
+              entries.push({{ username: uname, user_id: pkStr }});
+            }}
+          }}
+          counts[kind] = entries.length;
+          emitCounts();
+          if (data.next_max_id == null || String(data.next_max_id).trim() === "") {{
+            return {{ ok: true, cancelled: false, entries: entries }};
+          }}
+          const nextCursor = String(data.next_max_id);
+          if (seenCursors.has(nextCursor)) {{
+            return {{ ok: true, cancelled: false, entries: entries }};
+          }}
+          seenCursors.add(nextCursor);
+          maxId = nextCursor;
+          await sleepMs(280 + Math.floor(Math.random() * 240));
+        }}
+        return {{ ok: false, cancelled: targetSyncCancelled, entries: [] }};
+      }}
+
+      emitTargetProgress(
+        tr("Syncing @" + rawTarget + " followers and following...", "Sincronizando seguidores e seguindo de @" + rawTarget + "..."),
+        false,
+        false
+      );
+      const [fRes, gRes] = await Promise.all([paginateTarget("followers"), paginateTarget("following")]);
+      if (targetSyncCancelled || fRes.cancelled || gRes.cancelled) {{
+        emitTargetProgress(tr("Target sync cancelled.", "Sincronização do perfil cancelada."), true, false);
+        return;
+      }}
+      if (!fRes.ok || !gRes.ok) {{
+        const errTxt = fRes.error || gRes.error || tr("Incomplete target sync; snapshot discarded.", "Sincronização incompleta; snapshot descartado.");
+        emitTargetProgress(errTxt, true, true);
+        showToast(errTxt);
+        return;
+      }}
+
+      bridge.send({{
+        type: "target_followers_sync",
+        target_username: rawTarget,
+        target_user_id: targetUserId,
+        followers: fRes.entries,
+        following: gRes.entries
+      }});
+      const okMsg = tr(
+        "Synced @" + rawTarget + " (" + fRes.entries.length + " followers · " + gRes.entries.length + " following)",
+        "Sincronizado @" + rawTarget + " (" + fRes.entries.length + " seguidores · " + gRes.entries.length + " seguindo)"
+      );
+      emitTargetProgress(okMsg, true, false);
+      showToast(okMsg);
+    }} catch (err) {{
+      emitTargetProgress(tr("Target sync error: ", "Erro ao sincronizar perfil: ") + (err && err.message ? err.message : "network"), true, true);
+    }} finally {{
+      if (!finalSent) emitTargetProgress("", true, false);
+      targetSyncRunning = false;
+      targetSyncCancelled = false;
+    }}
+  }}
+
+  if (typeof bridge.onSyncTargetFollowers === "function") {{
+    bridge.onSyncTargetFollowers(runTargetFollowersSync);
+  }}
 
   // ── Automated Non-Reciprocal Unfollow Engine (2026 Polaris Protocol) ────
   let autoUnfollowRunning = false;
