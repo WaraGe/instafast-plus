@@ -167,7 +167,7 @@ fn read_followers(reader: impl std::io::Read, following: bool) -> anyhow::Result
     const LIMIT: usize = 16 * 1024 * 1024;
     let mut bytes = Vec::new();
     reader.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
-    anyhow::ensure!(bytes.len() <= LIMIT, "O arquivo JSON excede 16 MiB.");
+    anyhow::ensure!(bytes.len() <= LIMIT, "JSON 파일이 16MiB를 초과합니다.");
     let value: Value = serde_json::from_slice(&bytes)?;
     let rows = if following {
         value.get("relationships_following")
@@ -178,7 +178,7 @@ fn read_followers(reader: impl std::io::Read, following: bool) -> anyhow::Result
             .or_else(|| value.get("relationships_followers"))
     }
     .and_then(Value::as_array)
-    .ok_or_else(|| anyhow::anyhow!("Formato de exportação de seguidores inválido."))?;
+    .ok_or_else(|| anyhow::anyhow!("팔로워 내보내기 형식이 올바르지 않습니다."))?;
     rows.iter()
         .map(|row| {
             let data = row
@@ -191,11 +191,11 @@ fn read_followers(reader: impl std::io::Read, following: bool) -> anyhow::Result
                 .filter(|value| !value.is_empty())
                 .or_else(|| row.get("title").and_then(Value::as_str))
                 .ok_or_else(|| {
-                    anyhow::anyhow!("Uma entrada do arquivo não tem nome de usuário.")
+                    anyhow::anyhow!("파일 항목에 사용자 이름이 없습니다.")
                 })?;
             anyhow::ensure!(
                 profile_url(username).is_some(),
-                "Nome de usuário inválido no arquivo."
+                "파일의 사용자 이름이 올바르지 않습니다."
             );
             Ok(username.to_owned())
         })

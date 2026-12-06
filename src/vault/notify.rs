@@ -122,12 +122,12 @@ pub fn format_notification(
 
     if is_locked {
         let locked_body = match input.kind {
-            NotificationKind::DirectMessage => "Nova mensagem",
-            NotificationKind::AntiDelete => "Mensagem preservada no Cofre",
-            NotificationKind::ViewOnceCaptured => "Mídia de visualização única salva",
-            NotificationKind::DownloadComplete => "Download concluído",
-            NotificationKind::UnfollowDetected => "Atualização de seguidores",
-            NotificationKind::System => "Nova notificação",
+            NotificationKind::DirectMessage => "새 메시지",
+            NotificationKind::AntiDelete => "보관함에 메시지를 보존했습니다",
+            NotificationKind::ViewOnceCaptured => "1회 보기 미디어를 저장했습니다",
+            NotificationKind::DownloadComplete => "다운로드 완료",
+            NotificationKind::UnfollowDetected => "팔로워 업데이트",
+            NotificationKind::System => "새 알림",
         };
         return FormattedNotification {
             title: APP_NOTIFICATION_NAME.to_string(),
@@ -148,12 +148,12 @@ pub fn format_notification(
     };
 
     let hidden_body = match input.kind {
-        NotificationKind::DirectMessage => "Nova mensagem no Direct",
-        NotificationKind::AntiDelete => "Mensagem apagada preservada",
-        NotificationKind::ViewOnceCaptured => "Mídia temporária arquivada",
-        NotificationKind::DownloadComplete => "Download concluído",
-        NotificationKind::UnfollowDetected => "Alguém deixou de seguir você",
-        NotificationKind::System => "Nova notificação",
+        NotificationKind::DirectMessage => "다이렉트 새 메시지",
+        NotificationKind::AntiDelete => "삭제된 메시지를 보존했습니다",
+        NotificationKind::ViewOnceCaptured => "임시 미디어를 보관했습니다",
+        NotificationKind::DownloadComplete => "다운로드 완료",
+        NotificationKind::UnfollowDetected => "누군가 회원님을 언팔로우했습니다",
+        NotificationKind::System => "새 알림",
     };
 
     let body = if privacy.hide_preview || body_clean.is_empty() {
