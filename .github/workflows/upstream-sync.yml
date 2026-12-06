@@ -105,8 +105,8 @@ jobs:
 
           # Reconcile upstream's new language enum with the Korean default.
           # Keep Ko as the sole default variant and make the two-language helper exhaustive.
-          sed -i '/^[[:space:]]*En,$/{n;/^[[:space:]]*#\\[default\\]$/d;}' src/core/config.rs
-          sed -i '/Language::En => en,/a\\        Language::Ko => en,' src/core/i18n.rs
+          sed -i '/^[[:space:]]*En,$/{n;/^[[:space:]]*#\[default\]$/d;}' src/core/config.rs
+          sed -i '/Language::En => en,/a\        Language::Ko => en,' src/core/i18n.rs
           grep -A5 'pub enum Language' src/core/config.rs
           grep -q 'Language::Ko => en,' src/core/i18n.rs
 
