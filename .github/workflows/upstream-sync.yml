@@ -1,6 +1,11 @@
-name: Sync upstream, build Korean Windows ZIP, and publish release
+name: Sync upstream release, rebase Korean localization, and publish Windows ZIP
 
 on:
+  push:
+    branches:
+      - feature/korean-localization
+    paths:
+      - .github/workflows/upstream-sync.yml
   schedule:
     - cron: "0 * * * *"
   workflow_dispatch:
@@ -22,28 +27,73 @@ jobs:
           ref: feature/korean-localization
           fetch-depth: 0
 
-      - name: Check and merge upstream updates
+      - name: Detect latest upstream release
+        id: release
+        shell: pwsh
+        run: |
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/lucasapolinarioo/instafast-plus/releases/latest" -Headers @{ "Accept" = "application/vnd.github+json"; "User-Agent" = "WaraGe-InstaFast-Korean-Build" }
+          if ([string]::IsNullOrWhiteSpace($release.tag_name)) { throw "Could not determine the latest upstream release tag." }
+          "tag=$($release.tag_name)" >> $env:GITHUB_OUTPUT
+          Write-Host "Latest upstream release: $($release.tag_name)"
+
+      - name: Rebase Korean localization onto upstream release
         id: sync
         shell: bash
+        env:
+          UPSTREAM_TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/lucasapolinarioo/instafast-plus.git
-          git fetch upstream main
-          before="$(git rev-parse HEAD)"
-          # Preserve existing Korean edits. If upstream changes overlap them,
-          # stop here rather than silently overwriting the translation.
-          git merge --no-edit upstream/main
-          after="$(git rev-parse HEAD)"
-          if [ "$before" = "$after" ]; then
+          git fetch upstream --tags
+
+          old_head="$(git rev-parse HEAD)"
+          target="$(git rev-parse "refs/tags/$UPSTREAM_TAG^{commit}")"
+
+          if git merge-base --is-ancestor "$target" "$old_head"; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Upstream is already up to date."
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-            git push origin HEAD:refs/heads/feature/korean-localization
-            echo "Merged upstream changes and pushed the Korean branch."
+            echo "Korean branch already contains upstream release $UPSTREAM_TAG."
+            exit 0
           fi
+
+          base="$(git merge-base "$old_head" "$target")"
+          if [ -z "$base" ]; then
+            echo "No common ancestor found; refusing an unsafe replacement."
+            exit 1
+          fi
+
+          mapfile -t commits < <(git rev-list --reverse --no-merges "$base..$old_head")
+          echo "Replaying ${#commits[@]} Korean/fork commits onto $UPSTREAM_TAG."
+
+          git checkout -B korean-rebuild "$target"
+          for commit in "${commits[@]}"; do
+            if git cherry-pick -X theirs "$commit"; then
+              echo "Applied $commit"
+            else
+              if git diff --cached --quiet; then
+                git cherry-pick --skip
+                echo "Skipped empty commit $commit"
+              else
+                echo "Cherry-pick failed for $commit; stopping without pushing."
+                git status --short
+                exit 1
+              fi
+            fi
+          done
+
+          # Keep the currently maintained automation workflow, not an older copy
+          # replayed from the localization branch's history.
+          git checkout "$old_head" -- .github/workflows/upstream-sync.yml
+          git add .github/workflows/upstream-sync.yml
+          if ! git diff --cached --quiet; then
+            git commit -m "Keep Korean upstream release automation"
+          fi
+
+          git diff --check
+          echo "old_head=$old_head" >> "$GITHUB_OUTPUT"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "Rebased Korean localization onto $UPSTREAM_TAG."
 
       - name: Run tests
         if: steps.sync.outputs.changed == 'true'
@@ -65,16 +115,25 @@ jobs:
           if (-not (Test-Path "dist/$name.zip")) { throw "ZIP package was not created." }
           Write-Host "Release asset: dist/$name.zip"
 
+      - name: Push tested Korean branch
+        if: steps.sync.outputs.changed == 'true'
+        shell: bash
+        env:
+          OLD_HEAD: ${{ steps.sync.outputs.old_head }}
+        run: |
+          set -euo pipefail
+          git push --force-with-lease="refs/heads/feature/korean-localization:$OLD_HEAD" origin HEAD:refs/heads/feature/korean-localization
+
       - name: Publish GitHub Release
         if: steps.sync.outputs.changed == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: upstream-ko-build-${{ github.run_number }}
-          name: InstaFast Plus Korean Windows build (upstream sync #${{ github.run_number }})
+          tag_name: korean-${{ steps.release.outputs.tag }}-build-${{ github.run_number }}
+          name: InstaFast Plus ${{ steps.release.outputs.tag }} Korean Windows build
           body: |
-            Automatically synced from lucasapolinarioo/instafast-plus.
-            Existing Korean translations are retained; no paid translation API is used.
-            Windows x64 release. The single ZIP contains the executable and documentation directly.
+            Korean Windows x64 build rebased onto upstream release ${{ steps.release.outputs.tag }}.
+            Korean localization is preserved. No paid translation API is used.
+            The single ZIP contains the executable and documentation directly.
           files: dist/*.zip
           draft: false
           prerelease: false
