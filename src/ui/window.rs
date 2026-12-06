@@ -1382,6 +1382,81 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             f_drawer.set_syncing(false);
                         }
                     }
+                    JsEvent::TargetFollowersSync {
+                        target_username,
+                        target_user_id,
+                        followers,
+                        following,
+                    } => {
+                        f_drawer.set_target_syncing(false);
+                        let f_len = followers.len();
+                        let g_len = following.len();
+                        match vault_c.record_target_snapshot(
+                            &account_id,
+                            &target_username,
+                            target_user_id.as_deref(),
+                            &followers,
+                            &following,
+                        ) {
+                            Ok(diff) => {
+                                f_drawer.select_target(Some(target_username.clone()));
+                                f_drawer.refresh_targets();
+                                let status = if diff.is_baseline {
+                                    format!(
+                                        "@{} — {}: {f_len} {} · {g_len} {}",
+                                        target_username,
+                                        i18n::tr(c.language, "Baseline salva", "Baseline saved"),
+                                        i18n::tr(c.language, "seguidores", "followers"),
+                                        i18n::tr(c.language, "seguindo", "following")
+                                    )
+                                } else {
+                                    format!(
+                                        "@{} — {f_len} {} · {g_len} {} · -{} {} · +{} {} · -{} {}",
+                                        target_username,
+                                        i18n::tr(c.language, "seg.", "followers"),
+                                        i18n::tr(c.language, "seguindo", "following"),
+                                        diff.unfollowed_target.len(),
+                                        i18n::tr(c.language, "deixaram", "unfollowed"),
+                                        diff.new_followers.len(),
+                                        i18n::tr(c.language, "novos", "new"),
+                                        diff.target_unfollowed.len(),
+                                        i18n::tr(c.language, "deixou de seguir", "they unfollowed")
+                                    )
+                                };
+                                f_drawer.set_target_sync_status(&status);
+                                toast_fn(status);
+                            }
+                            Err(err) => {
+                                let msg = format!("@{target_username}: {err}");
+                                f_drawer.set_target_sync_status(&msg);
+                                f_drawer.append_error_log("error", &msg);
+                            }
+                        }
+                    }
+                    JsEvent::TargetFollowersSyncProgress {
+                        target_username,
+                        message,
+                        finished,
+                        error,
+                    } => {
+                        let status = if target_username.is_empty() {
+                            message.clone()
+                        } else {
+                            format!("@{target_username}: {message}")
+                        };
+                        f_drawer.set_target_sync_status(&status);
+                        if error && !message.trim().is_empty() {
+                            f_drawer.append_error_log("error", &status);
+                        }
+                        let lower = message.to_ascii_lowercase();
+                        if finished
+                            || error
+                            || lower.contains("cancel")
+                            || lower.contains("faça login")
+                        {
+                            f_drawer.set_target_syncing(false);
+                        }
+                    }
                     JsEvent::UnfollowResult {
                         username,
                         success,
@@ -2350,6 +2425,37 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                         f_drawer.set_syncing(false);
                         f_drawer.set_sync_status(i18n::t(lang, "uf.sync_cancelled"));
                         wv.dispatch(&RustCommand::CancelFollowersSync);
+                    }
+                    UiAction::TriggerTargetFollowersSync { target_username } => {
+                        let clean = target_username.trim().trim_start_matches('@').to_ascii_lowercase();
+                        if !clean.is_empty() {
+                            let lang = cfg.borrow().language;
+                            let msg = format!(
+                                "@{clean}: {}",
+                                i18n::tr(lang, "sincronizando...", "syncing...")
+                            );
+                            f_drawer.select_target(Some(clean.clone()));
+                            f_drawer.set_target_syncing(true);
+                            f_drawer.set_target_sync_status(&msg);
+                            toast_fn(msg);
+                            wv.dispatch(&RustCommand::SyncTargetFollowers {
+                                target_username: clean,
+                            });
+                        }
+                    }
+                    UiAction::CancelTargetFollowersSync => {
+                        let lang = cfg.borrow().language;
+                        f_drawer.set_target_syncing(false);
+                        f_drawer.set_target_sync_status(i18n::t(lang, "uf.sync_cancelled"));
+                        wv.dispatch(&RustCommand::CancelTargetFollowersSync);
+                    }
+                    UiAction::RemoveTrackedTarget { target_username } => {
+                        let account_id = cfg.borrow().active_account_id.clone();
+                        if let Err(err) = vault.remove_tracked_target(&account_id, &target_username) {
+                            f_drawer.set_target_sync_status(&err.to_string());
+                        } else {
+                            f_drawer.refresh_targets();
+                        }
                     }
                     UiAction::StartAutoUnfollow {
                         delay_min_secs,

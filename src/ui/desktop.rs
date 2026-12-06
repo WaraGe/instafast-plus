@@ -89,6 +89,7 @@ struct DesktopFeatures {
     recent_download_gen: u64,
     toast: String,
     followers_sync_status: String,
+    target_sync_status: String,
     unfollow_status: String,
     unfollow_running: bool,
     block_verdict: Option<(String, String, bool)>,
@@ -216,6 +217,13 @@ enum Action {
     },
     InstallUpdate,
     DismissUpdate,
+    SyncTargetFollowers {
+        target_username: String,
+    },
+    CancelTargetFollowersSync,
+    RemoveTrackedTarget {
+        target_username: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -564,6 +572,48 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                             &RustCommand::CancelFollowersSync,
                         );
                         Ok(())
+                    }
+                    Action::SyncTargetFollowers { target_username } if !lock.is_locked() => {
+                        let clean = target_username.trim().trim_start_matches('@').to_ascii_lowercase();
+                        if !clean.is_empty() {
+                            extra.target_sync_status = format!(
+                                "@{clean}: {}",
+                                crate::core::i18n::tr(
+                                    options.config.language,
+                                    "sincronizando...",
+                                    "syncing...",
+                                )
+                            );
+                            dispatch_to_browser(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &RustCommand::SyncTargetFollowers {
+                                    target_username: clean,
+                                },
+                            );
+                        }
+                        Ok(())
+                    }
+                    Action::CancelTargetFollowersSync if !lock.is_locked() => {
+                        extra.target_sync_status = crate::core::i18n::tr(
+                            options.config.language,
+                            "Sincronização cancelada.",
+                            "Sync cancelled.",
+                        )
+                        .to_owned();
+                        dispatch_to_browser(
+                            browser.as_ref(),
+                            &extra.browser_nonce,
+                            &RustCommand::CancelTargetFollowersSync,
+                        );
+                        Ok(())
+                    }
+                    Action::RemoveTrackedTarget { target_username } if !lock.is_locked() => {
+                        let account = options.config.active_account_id().unwrap_or("default");
+                        options
+                            .vault
+                            .remove_tracked_target(account, &target_username)
+                            .map_err(|err| err.to_string())
                     }
                     Action::StartUnfollow { usernames } if !lock.is_locked() => {
                         let acc = options.config.active_account_id.clone();
@@ -1317,6 +1367,9 @@ fn apply_action(
         | Action::OpenFolder { .. }
         | Action::SyncFollowers
         | Action::CancelFollowersSync
+        | Action::SyncTargetFollowers { .. }
+        | Action::CancelTargetFollowersSync
+        | Action::RemoveTrackedTarget { .. }
         | Action::StartUnfollow { .. }
         | Action::PauseUnfollow
         | Action::ResumeUnfollow
@@ -2418,6 +2471,56 @@ fn handle_desktop_js_event(
         JsEvent::FollowersSyncProgress { message, .. } => {
             extra.followers_sync_status = message;
         }
+        JsEvent::TargetFollowersSync {
+            target_username,
+            target_user_id,
+            followers,
+            following,
+        } => {
+            let f_len = followers.len();
+            let g_len = following.len();
+            match options.vault.record_target_snapshot(
+                &account_id,
+                &target_username,
+                target_user_id.as_deref(),
+                &followers,
+                &following,
+            ) {
+                Ok(diff) => {
+                    extra.target_sync_status = if diff.is_baseline {
+                        format!(
+                            "@{target_username}: {} ({f_len} / {g_len})",
+                            crate::core::i18n::tr(
+                                options.config.language,
+                                "Baseline salva",
+                                "Baseline saved",
+                            )
+                        )
+                    } else {
+                        format!(
+                            "@{target_username}: {f_len}/{g_len} · -{} / +{} / -{}",
+                            diff.unfollowed_target.len(),
+                            diff.new_followers.len(),
+                            diff.target_unfollowed.len()
+                        )
+                    };
+                }
+                Err(err) => {
+                    extra.target_sync_status = format!("@{target_username}: {err}");
+                }
+            }
+        }
+        JsEvent::TargetFollowersSyncProgress {
+            target_username,
+            message,
+            ..
+        } => {
+            extra.target_sync_status = if target_username.is_empty() {
+                message
+            } else {
+                format!("@{target_username}: {message}")
+            };
+        }
         JsEvent::UnfollowResult {
             username,
             user_id,
@@ -2605,6 +2708,9 @@ fn render_shell(
                             .into_iter().map(|row| row.username).collect::<Vec<_>>(),
                         "nonReciprocal": non_reciprocal,
                         "syncStatus": extra.followers_sync_status,
+                        "targetSyncStatus": extra.target_sync_status,
+                        "trackedTargets": options.vault.list_tracked_targets(account).unwrap_or_default(),
+                        "trackedTargetEvents": options.vault.list_tracked_target_events(account, None, None, 100).unwrap_or_default(),
                         "unfollowStatus": extra.unfollow_status,
                         "unfollowRunning": extra.unfollow_running,
                         "blockVerdict": extra.block_verdict.as_ref().map(|(t, d, a)| serde_json::json!({

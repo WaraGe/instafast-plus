@@ -60,6 +60,8 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
     antiDeleteListeners: new Set(),
     syncFollowersListeners: new Set(),
     cancelFollowersSyncListeners: new Set(),
+    syncTargetFollowersListeners: new Set(),
+    cancelTargetFollowersSyncListeners: new Set(),
     unfollowUsersListeners: new Set(),
     pauseAutoUnfollowListeners: new Set(),
     resumeAutoUnfollowListeners: new Set(),
@@ -602,6 +604,12 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
           break;
         case "cancel_followers_sync":
           notify(state.cancelFollowersSyncListeners, {{ ts: Date.now() }});
+          break;
+        case "sync_target_followers":
+          notify(state.syncTargetFollowersListeners, cmd);
+          break;
+        case "cancel_target_followers_sync":
+          notify(state.cancelTargetFollowersSyncListeners, {{ ts: Date.now() }});
           break;
         case "unfollow_users":
           notify(state.unfollowUsersListeners, cmd);
@@ -3174,6 +3182,8 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
       onAntiDelete: function (fn) {{ state.antiDeleteListeners.add(fn); }},
       onSyncFollowers: function (fn) {{ state.syncFollowersListeners.add(fn); }},
       onCancelFollowersSync: function (fn) {{ state.cancelFollowersSyncListeners.add(fn); }},
+      onSyncTargetFollowers: function (fn) {{ state.syncTargetFollowersListeners.add(fn); }},
+      onCancelTargetFollowersSync: function (fn) {{ state.cancelTargetFollowersSyncListeners.add(fn); }},
       onUnfollowUsers: function (fn) {{ state.unfollowUsersListeners.add(fn); }},
       onPauseAutoUnfollow: function (fn) {{ state.pauseAutoUnfollowListeners.add(fn); }},
       onResumeAutoUnfollow: function (fn) {{ state.resumeAutoUnfollowListeners.add(fn); }},

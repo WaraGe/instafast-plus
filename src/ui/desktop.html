@@ -409,6 +409,26 @@
         <h2 data-label="Mudanças no histórico local|Changes in local history"></h2>
         <ul id="follower-events"></ul>
       </section>
+      <section class="if-sec">
+        <h2 data-label="Rastrear perfil específico|Track specific user"></h2>
+        <form id="target-track-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input name="target_username" placeholder="@username" maxlength="64" required style="flex:1;min-width:180px;">
+          <button class="if-btn primary" data-label="Rastrear e sincronizar|Track &amp; Sync"></button>
+          <button type="button" class="if-btn" data-action="cancel_target_followers_sync" data-label="Cancelar|Cancel"></button>
+        </form>
+        <p id="target-sync-status" style="color:var(--text-2);font-size:13px;margin-top:6px;"></p>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
+          <select id="target-event-filter" style="flex:1;">
+            <option value="all" data-label="Todos os eventos|All events"></option>
+            <option value="unfollowed_target" data-label="Pararam de seguir o perfil|Unfollowed them"></option>
+            <option value="new_follower" data-label="Começaram a seguir o perfil|Started following them"></option>
+            <option value="target_unfollowed" data-label="Perfil parou de seguir|They unfollowed"></option>
+            <option value="target_followed" data-label="Perfil começou a seguir|They followed"></option>
+          </select>
+        </div>
+        <ul id="tracked-targets-list"></ul>
+        <ul id="tracked-target-events-list"></ul>
+      </section>
     </section>
 
     <section id="palette-panel" hidden>
@@ -606,6 +626,7 @@
   });
   form('profile', 'open_profile');
   form('block-check-form', 'check_block_status');
+  form('target-track-form', 'sync_target_followers');
   form('export-prefs', 'export_preferences');
   form('import-prefs', 'import_preferences');
   form('unlock', 'unlock');
@@ -737,6 +758,53 @@
         const item = document.createElement('li');
         item.textContent = '@' + name;
         return item;
+      }));
+      el('target-sync-status').textContent = state.followers.targetSyncStatus || '';
+      const selectedTargetFilter = el('target-event-filter').value || 'all';
+      if (!el('target-event-filter').dataset.bound) {
+        el('target-event-filter').dataset.bound = '1';
+        el('target-event-filter').onchange = () => { if (previous) render(previous); };
+      }
+      el('tracked-targets-list').replaceChildren(...(state.followers.trackedTargets || []).map(t => {
+        const li = document.createElement('li');
+        const span = document.createElement('span');
+        span.textContent = '@' + t.target_username + ' · ' + t.followers_count + ' / ' + t.following_count;
+        const actions = document.createElement('span');
+        actions.style.display = 'inline-flex';
+        actions.style.gap = '6px';
+        const syncBtn = document.createElement('button');
+        syncBtn.type = 'button';
+        syncBtn.className = 'if-mini-btn primary';
+        syncBtn.textContent = english ? 'Sync' : 'Sincronizar';
+        syncBtn.onclick = () => send('sync_target_followers', { target_username: t.target_username });
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'if-mini-btn';
+        rmBtn.textContent = '✕';
+        rmBtn.onclick = () => send('remove_tracked_target', { target_username: t.target_username });
+        actions.append(syncBtn, rmBtn);
+        li.append(span, actions);
+        return li;
+      }));
+      const kindLabels = english ? {
+        unfollowed_target: 'unfollowed',
+        new_follower: 'started following',
+        target_unfollowed: 'they unfollowed',
+        target_followed: 'they followed'
+      } : {
+        unfollowed_target: 'parou de seguir',
+        new_follower: 'começou a seguir',
+        target_unfollowed: 'deixou de seguir',
+        target_followed: 'começou a seguir'
+      };
+      const filteredTargetEvents = (state.followers.trackedTargetEvents || []).filter(ev =>
+        selectedTargetFilter === 'all' || ev.event_kind === selectedTargetFilter
+      );
+      el('tracked-target-events-list').replaceChildren(...filteredTargetEvents.map(ev => {
+        const li = document.createElement('li');
+        const verb = kindLabels[ev.event_kind] || ev.event_kind;
+        li.textContent = '@' + ev.target_username + ': ' + verb + ' @' + ev.actor_username + ' (' + ev.detected_at + ')';
+        return li;
       }));
     }
     if (state.auxPanel === 'palette') {
