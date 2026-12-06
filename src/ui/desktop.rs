@@ -1977,10 +1977,14 @@ fn process_local_media(
             "Choose a new output file.",
         )
     );
+    // `Language` is `Copy`; hoist it out of `options` so the spawned future owns
+    // everything it touches (`Runtime::spawn` requires `F: Send + 'static`, so
+    // the `&LaunchOptions` borrow cannot escape into the async block).
+    let lang = options.config.language;
     options.tokio_rt.spawn(async move {
         let result = async {
             let parent = output.parent().context(crate::core::i18n::tr(
-                options.config.language,
+                lang,
                 "Diretório de saída inválido.",
                 "Invalid output directory.",
             ))?;
