@@ -98,15 +98,15 @@ jobs:
           import re
           p = Path("src/core/config.rs")
           data = p.read_text(encoding="utf-8")
-          data = data.replace("    #[default]\\n    En,", "    En,")
-          if "    #[default]\\n    Ko," not in data:
-              data = data.replace("    Ko,", "    #[default]\\n    Ko,", 1)
+          data = data.replace("    #[default]\n    En,", "    En,")
+          if "    #[default]\n    Ko," not in data:
+              data = data.replace("    Ko,", "    #[default]\n    Ko,", 1)
           p.write_text(data, encoding="utf-8")
 
           p = Path("src/core/i18n.rs")
           data = p.read_text(encoding="utf-8")
           # v0.2.6 introduces a two-language helper which must handle Ko.
-          data = data.replace("        Language::En => en,\\n    }", "        Language::En => en,\\n        Language::Ko => en,\\n    }")
+          data = data.replace("        Language::En => en,\n    }", "        Language::En => en,\n        Language::Ko => en,\n    }")
           p.write_text(data, encoding="utf-8")
 
           p = Path("src/main.rs")
@@ -235,7 +235,7 @@ jobs:
           $exe = (Resolve-Path 'target/release/instafast-plus.exe').Path
           $fileVersion = (Get-Item $exe).VersionInfo.ProductVersion
           Write-Host "EXE ProductVersion metadata: $fileVersion"
-          if ($fileVersion -and $fileVersion -ne $version) { throw "EXE product version $fileVersion does not match $version" }
+          if (-not $fileVersion -or $fileVersion -ne $version) { throw "EXE product version $fileVersion does not match $version" }
           $zip = Get-ChildItem dist -Filter '*.zip'
           if ($zip.Count -ne 1) { throw "Expected exactly one ZIP asset, found $($zip.Count)" }
           Add-Type -AssemblyName System.IO.Compression
@@ -243,8 +243,8 @@ jobs:
           try {
             $names = @($archive.Entries | ForEach-Object FullName)
             if (-not ($names -contains 'instafast-plus.exe')) { throw "ZIP lacks root-level EXE" }
-            if (@($names | Where-Object { $_ -match '\\.(zip|7z|rar)$' }).Count -gt 0) { throw "Nested archive found" }
-          Write-Host "Verified ZIP entries: $($names -join ', ')"
+            if (@($names | Where-Object { $_ -match '\.(zip|7z|rar)$' }).Count -gt 0) { throw "Nested archive found" }
+            Write-Host "Verified ZIP entries: $($names -join ', ')"
           } finally { $archive.Dispose() }
 
       - name: Push tested Korean branch
