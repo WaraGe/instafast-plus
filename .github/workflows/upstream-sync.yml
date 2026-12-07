@@ -97,16 +97,15 @@ jobs:
           import re
           p = Path("src/core/config.rs")
           data = p.read_text(encoding="utf-8")
-          data = re.sub(r'(?m)^\s*#\[default\]\s*\n(\s*En,)', r'\1', data)
-          if 'Ko,' in data:
-              data = re.sub(r'(?m)^(\s*)Ko,', r'\1#[default]\n\1Ko,', data, count=1) if '#[default]\n    Ko,' not in data else data
+          data = data.replace("    #[default]\\n    En,", "    En,")
+          if "    #[default]\\n    Ko," not in data:
+              data = data.replace("    Ko,", "    #[default]\\n    Ko,", 1)
           p.write_text(data, encoding="utf-8")
 
           p = Path("src/core/i18n.rs")
           data = p.read_text(encoding="utf-8")
           # v0.2.6 introduces a two-language helper which must handle Ko.
-          data = data.replace('Language::En => en,\n', 'Language::En => en,\n        Language::Ko => en,\n') if 'Language::Ko => en,' not in data else data
-          data = data.replace('Language::Ko => en,\n        Language::Ko => unreachable!("Korean handled above"),', 'Language::Ko => en,')
+          data = data.replace("        Language::En => en,\\n    }", "        Language::En => en,\\n        Language::Ko => en,\\n    }")
           p.write_text(data, encoding="utf-8")
 
           p = Path("src/main.rs")
