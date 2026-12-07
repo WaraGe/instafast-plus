@@ -121,6 +121,13 @@ jobs:
           data = data.replace('Language::Ko => en,\n        Language::Ko => unreachable!("Korean handled above"),', 'Language::Ko => en,')
           p.write_text(data, encoding="utf-8")
 
+          p = Path("src/main.rs")
+          data = p.read_text(encoding="utf-8")
+          needed = "use instafast_plus::core::i18n::{detect_system_language, t};"
+          if needed not in data:
+              data = data.replace("use instafast_plus::core::instance::", needed + "\nuse instafast_plus::core::instance::", 1)
+          p.write_text(data, encoding="utf-8")
+
           p = Path("src/ui/desktop.rs")
           data = p.read_text(encoding="utf-8")
           data = data.replace("features::read_followers_file(&file, false)?", "features::read_followers_file(&file, false, Language::Ko)?")
@@ -153,7 +160,7 @@ jobs:
           PY
           cargo update --workspace
           git add Cargo.toml Cargo.lock build.rs scripts/generate_instagram_icon.py
-          git add src/core/config.rs src/core/i18n.rs src/ui/desktop.rs src/core/updater.rs tests/integration_tests.rs
+          git add src/main.rs src/core/config.rs src/core/i18n.rs src/ui/desktop.rs src/core/updater.rs tests/integration_tests.rs
           git diff --cached --quiet || git commit -m "Fix Korean v0.2.6 compatibility and hide updater console"
 
           # Preserve this maintained workflow after replaying the fork commits.
