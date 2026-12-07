@@ -22,9 +22,8 @@ fn escape_json_for_js(raw: String) -> String {
 
 /// Builds the DocumentEnd ES2022 script for `config` and `session_nonce`.
 pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
-    let fallback_cfg = escape_json_for_js(
-        serde_json::to_string(config).unwrap_or_else(|_| "{}".to_owned()),
-    );
+    let fallback_cfg =
+        escape_json_for_js(serde_json::to_string(config).unwrap_or_else(|_| "{}".to_owned()));
     let nonce_json = escape_json_for_js(
         serde_json::to_string(session_nonce).unwrap_or_else(|_| "\"\"".to_owned()),
     );
@@ -107,6 +106,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     onDownloadStatus: function () {{}},
     onSyncFollowers: function () {{}},
     onCancelFollowersSync: function () {{}},
+    onSyncTargetFollowers: function () {{}},
+    onCancelTargetFollowersSync: function () {{}},
     onUnfollowUsers: function () {{}},
     onPauseAutoUnfollow: function () {{}},
     onResumeAutoUnfollow: function () {{}},
@@ -142,6 +143,11 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
   function cfg() {{
     return bridge.getConfig() || FALLBACK_CONFIG;
+  }}
+
+  function tr(en, pt) {{
+    const c = cfg();
+    return c && (c.language === "pt_br" || c.language === "pt-BR") ? pt : en;
   }}
 
   function showToast(message) {{
@@ -304,7 +310,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       const dl = document.createElement("button");
       dl.type = "button";
       dl.className = "if-dl-btn if-dl-btn-primary";
-      setButtonIconLabel(dl, "download", "Baixar em resolução máxima");
+      setButtonIconLabel(dl, "download", tr("Download max resolution", "Baixar em resolução máxima"));
       dl.addEventListener("click", function () {{
         const dlMediaType =
           mediaType === "view_once"
@@ -595,7 +601,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     const feedbackMsg = p && typeof p.feedback_message === "string" ? p.feedback_message : "";
     const lowerFeedback = feedbackMsg.toLowerCase();
     const errorType = p && typeof p.error_type === "string" ? p.error_type.toLowerCase() : "";
-    const detail = extractIgErrorDetail(parsed, fallbackMsg || ("Falha HTTP " + status));
+    const detail = extractIgErrorDetail(
+      parsed,
+      fallbackMsg || tr("HTTP failure " + status, "Falha HTTP " + status)
+    );
 
     const hasSessionCookie = Boolean(getCookie("ds_user_id"));
 
@@ -610,7 +619,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     ) {{
       return {{
         outcome: "checkpoint",
-        error: detail || "Verificação de segurança solicitada pelo Instagram.",
+        error: detail || tr("Security verification requested by Instagram.", "Verificação de segurança solicitada pelo Instagram."),
         retryAfterSecs: null
       }};
     }}
@@ -622,7 +631,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     ) {{
       return {{
         outcome: "hard_block",
-        error: detail || "Bloqueio de ação do Instagram (feedback_required).",
+        error: detail || tr("Instagram action block (feedback_required).", "Bloqueio de ação do Instagram (feedback_required)."),
         retryAfterSecs: null
       }};
     }}
@@ -637,7 +646,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     ) {{
       return {{
         outcome: "soft_rate_limit",
-        error: detail || "Limite temporário do Instagram (HTTP 429).",
+        error: detail || tr("Instagram temporary rate limit (HTTP 429).", "Limite temporário do Instagram (HTTP 429)."),
         retryAfterSecs: parsed ? parsed.retryAfterSecs : null
       }};
     }}
@@ -656,7 +665,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     ) {{
       return {{
         outcome: "auth_required",
-        error: detail || "Sessão expirada ou login necessário no Instagram.",
+        error: detail || tr("Session expired or Instagram login required.", "Sessão expirada ou login necessário no Instagram."),
         retryAfterSecs: null
       }};
     }}
@@ -664,7 +673,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     if (status === 403) {{
       return {{
         outcome: "error",
-        error: detail || "Recusado pelo Instagram (HTTP 403).",
+        error: detail || tr("Rejected by Instagram (HTTP 403).", "Recusado pelo Instagram (HTTP 403)."),
         retryAfterSecs: null
       }};
     }}
@@ -675,7 +684,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     ) {{
       return {{
         outcome: "already_unfollowed",
-        error: detail || "Conta já não era seguida.",
+        error: detail || tr("Account was already unfollowed.", "Conta já não era seguida."),
         retryAfterSecs: null
       }};
     }}
@@ -687,14 +696,14 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     ) {{
       return {{
         outcome: "not_found",
-        error: detail || "Conta não encontrada ou desativada.",
+        error: detail || tr("Account not found or deactivated.", "Conta não encontrada ou desativada."),
         retryAfterSecs: null
       }};
     }}
 
     return {{
       outcome: "error",
-      error: detail || ("Falha HTTP " + status),
+      error: detail || tr("HTTP failure " + status, "Falha HTTP " + status),
       retryAfterSecs: null
     }};
   }}
@@ -955,7 +964,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     const curBtn = document.createElement("button");
     curBtn.type = "button";
     curBtn.className = "if-dl-popover-item";
-    setButtonIconLabel(curBtn, "download", "Baixar mídia atual");
+    setButtonIconLabel(curBtn, "download", tr("Download current media", "Baixar mídia atual"));
     curBtn.addEventListener("click", function (ev) {{
       ev.preventDefault();
       ev.stopPropagation();
@@ -967,7 +976,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     const allBtn = document.createElement("button");
     allBtn.type = "button";
     allBtn.className = "if-dl-popover-item";
-    setButtonIconLabel(allBtn, "download", "Baixar todas do carrossel");
+    setButtonIconLabel(allBtn, "download", tr("Download all in carousel", "Baixar todas do carrossel"));
     allBtn.addEventListener("click", function (ev) {{
       ev.preventDefault();
       ev.stopPropagation();
@@ -1017,7 +1026,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         triggerDownload({{ url: directSrc, mediaType: "feed_video", username: username }});
         return;
       }}
-      showToast("Resolvendo vídeo em alta resolução...");
+      showToast(tr("Resolving high-resolution video...", "Resolvendo vídeo em alta resolução..."));
       const resolved = await resolveShortcodeMedia(shortcode, false);
       if (resolved && resolved.videoUrl) {{
         triggerDownload({{
@@ -1052,7 +1061,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
   }}
 
   async function downloadAllCarouselFromArticle(article, shortcode, username) {{
-    showToast("Buscando todas as mídias do carrossel...");
+    showToast(tr("Fetching all carousel media...", "Buscando todas as mídias do carrossel..."));
     let items = [];
     let resolvedUser = username;
     if (shortcode) {{
@@ -1068,7 +1077,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       items = collectDomCarouselMedia(article);
     }}
     if (items.length === 0) {{
-      showToast("Não foi possível obter as mídias do carrossel");
+      showToast(tr("Could not fetch carousel media", "Não foi possível obter as mídias do carrossel"));
       return;
     }}
     for (let i = 0; i < items.length; i++) {{
@@ -1082,7 +1091,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         filenameHint: (shortcode || "carousel") + "_" + idx + ext
       }});
     }}
-    showToast("Baixando " + items.length + " mídia(s) do carrossel");
+    showToast(tr("Downloading " + items.length + " carousel item(s)", "Baixando " + items.length + " mídia(s) do carrossel"));
   }}
 
   async function handleLiveArticleDownload(article, anchorBtn) {{
@@ -1101,7 +1110,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
     const hasVideo = Boolean(article.querySelector("video"));
     if (hasVideo) {{
-      showToast("Resolvendo vídeo em alta resolução...");
+      showToast(tr("Resolving high-resolution video...", "Resolvendo vídeo em alta resolução..."));
       const resolved = await resolveShortcodeMedia(shortcode, false);
       if (resolved && resolved.videoUrl) {{
         triggerDownload({{
@@ -1118,7 +1127,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         triggerDownload({{ url: directSrc, mediaType: "feed_video", username: username }});
         return;
       }}
-      showToast("Não foi possível resolver a URL do vídeo");
+      showToast(tr("Could not resolve video URL", "Não foi possível resolver a URL do vídeo"));
       return;
     }}
 
@@ -1213,7 +1222,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
       const isCompact = el.classList.contains("if-direct-media") || el.classList.contains("if-audio-msg") ||
         mediaType === "direct_media" || mediaType === "audio_message";
-      const label = mediaType === "story_music" ? "Baixar Story + Música" : "Baixar";
+      const label = mediaType === "story_music" ? tr("Download Story + Music", "Baixar Story + Música") : tr("Download", "Baixar");
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = isCompact ? "if-ig-action-btn if-ig-action-btn-sm" : "if-ig-action-btn";
@@ -1284,8 +1293,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           const b1 = document.createElement("button");
           b1.type = "button";
           b1.className = "if-floating-icon-btn";
-          b1.title = "Baixar Story";
-          b1.setAttribute("aria-label", "Baixar Story");
+          b1.title = tr("Download Story", "Baixar Story");
+          b1.setAttribute("aria-label", tr("Download Story", "Baixar Story"));
           b1.innerHTML = IG_ICONS.download_md;
           b1.addEventListener("click", async function (ev) {{
             ev.stopPropagation();
@@ -1294,7 +1303,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             if (res && res.url) {{
               triggerDownload({{ url: res.url, mediaType: res.mediaType, audioUrl: res.audioUrl, username: res.username }});
             }} else {{
-              showToast("Não foi possível localizar a mídia deste Story");
+              showToast(tr("Could not find this Story's media", "Não foi possível localizar a mídia deste Story"));
             }}
           }});
           storyBar.appendChild(b1);
@@ -1303,17 +1312,17 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           const b2 = document.createElement("button");
           b2.type = "button";
           b2.className = "if-floating-icon-btn";
-          b2.title = "Baixar Story + Música";
-          b2.setAttribute("aria-label", "Baixar Story + Música");
+          b2.title = tr("Download Story + Music", "Baixar Story + Música");
+          b2.setAttribute("aria-label", tr("Download Story + Music", "Baixar Story + Música"));
           b2.innerHTML = IG_ICONS.download_music;
           b2.addEventListener("click", async function (ev) {{
             ev.stopPropagation();
-            showToast("Resolvendo Story + Música...");
+            showToast(tr("Resolving Story + Music...", "Resolvendo Story + Música..."));
             const res = await resolveActiveStoryMedia(true);
             if (res && res.url) {{
               triggerDownload({{ url: res.url, mediaType: res.mediaType, audioUrl: res.audioUrl, username: res.username }});
             }} else {{
-              showToast("Não foi possível localizar o áudio deste Story");
+              showToast(tr("Could not find this Story's audio", "Não foi possível localizar o áudio deste Story"));
             }}
           }});
           storyBar.appendChild(b2);
@@ -1335,12 +1344,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const rb = document.createElement("button");
         rb.type = "button";
         rb.className = "if-floating-icon-btn";
-        rb.title = "Baixar Reel";
-        rb.setAttribute("aria-label", "Baixar Reel");
+        rb.title = tr("Download Reel", "Baixar Reel");
+        rb.setAttribute("aria-label", tr("Download Reel", "Baixar Reel"));
         rb.innerHTML = IG_ICONS.download_md;
         rb.addEventListener("click", async function (ev) {{
           ev.stopPropagation();
-          showToast("Resolvendo Reel em alta resolução...");
+          showToast(tr("Resolving high-resolution Reel...", "Resolvendo Reel em alta resolução..."));
           const sc = extractShortcodeFromElement(document);
           const resolved = await resolveShortcodeMedia(sc);
           if (resolved && resolved.videoUrl) {{
@@ -1351,7 +1360,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
               filenameHint: sc ? (sc + ".mp4") : null
             }});
           }} else {{
-            showToast("Não foi possível resolver a URL deste Reel");
+            showToast(tr("Could not resolve this Reel's URL", "Não foi possível resolver a URL deste Reel"));
           }}
         }});
         reelBar.appendChild(rb);
@@ -1403,8 +1412,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       btn.className = isCompact ? "if-ig-action-btn if-ig-action-btn-sm" : "if-ig-action-btn";
       btn.setAttribute("data-if-injected", "direct-mark-read");
       btn.setAttribute("data-if-mark-read", "1");
-      btn.setAttribute("aria-label", "Marcar como lida");
-      btn.title = "Marcar como lida";
+      btn.setAttribute("aria-label", tr("Mark as read", "Marcar como lida"));
+      btn.title = tr("Mark as read", "Marcar como lida");
       btn.innerHTML = isCompact ? IG_ICONS.check_double_sm : IG_ICONS.check_double;
       btn.addEventListener("click", function (ev) {{
         ev.preventDefault();
@@ -1415,7 +1424,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         try {{
           if (box && typeof box.focus === "function") box.focus();
         }} catch (_) {{}}
-        showToast("Conversa marcada como lida");
+        showToast(tr("Conversation marked as read", "Conversa marcada como lida"));
         btn.style.setProperty("color", "var(--if-accent, #0095F6)", "important");
         setTimeout(function () {{
           btn.style.removeProperty("color");
@@ -1616,7 +1625,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         user.profile_pic_url_hd ||
         user.profile_pic_url ||
         null;
-      if (hd) hdAvatarCache.set(clean, hd);
+      if (hd) {{
+        hdAvatarCache.set(clean, hd);
+        while (hdAvatarCache.size > 300) {{
+          hdAvatarCache.delete(hdAvatarCache.keys().next().value);
+        }}
+      }}
       return hd;
     }} catch (_) {{
       return null;
@@ -1628,7 +1642,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     avatar.dataset.ifZoomBound = "1";
     hitTarget.style.cursor = "pointer";
     if (!hitTarget.getAttribute("title")) {{
-      hitTarget.setAttribute("title", "Clique rápido: Stories · Segurar: Foto em alta qualidade");
+      hitTarget.setAttribute("title", tr("Quick click: Stories · Hold: Full-resolution photo", "Clique rápido: Stories · Segurar: Foto em alta qualidade"));
     }}
 
     let pressTimer = null;
@@ -1712,7 +1726,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const badge = document.createElement("span");
         badge.className = "if-badge-follows";
         badge.setAttribute("data-if-injected", "follows-badge");
-        badge.textContent = followsBack ? "Segue você" : "Não segue de volta";
+        badge.textContent = followsBack ? tr("Follows you", "Segue você") : tr("Doesn't follow back", "Não segue de volta");
         nameEl.insertAdjacentElement("afterend", badge);
       }}
     }}
@@ -1738,7 +1752,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       btn.className = "if-inline-btn";
       btn.setAttribute("data-if-copy-username", "1");
       btn.setAttribute("data-if-injected", "copy-user");
-      setButtonIconLabel(btn, "copy", "Copiar @usuario");
+      setButtonIconLabel(btn, "copy", tr("Copy @username", "Copiar @usuario"));
       btn.addEventListener("click", function () {{
         const u = profileHeader.getAttribute("data-username") ||
           (profileHeader.querySelector("[data-if-username]") || {{}}).textContent || "";
@@ -1753,7 +1767,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       btn.className = "if-inline-btn";
       btn.setAttribute("data-if-copy-bio", "1");
       btn.setAttribute("data-if-injected", "copy-bio");
-      setButtonIconLabel(btn, "copy", "Copiar bio");
+      setButtonIconLabel(btn, "copy", tr("Copy bio", "Copiar bio"));
       btn.addEventListener("click", function () {{
         const bioEl = profileHeader.querySelector("[data-if-bio]");
         copyToClipboard("bio", bioEl ? bioEl.textContent : "");
@@ -1795,7 +1809,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const badge = document.createElement("span");
         badge.className = "if-badge-follows";
         badge.setAttribute("data-if-injected", "follows-badge");
-        badge.textContent = followsYou ? "Segue você" : "Não segue você";
+        badge.textContent = followsYou ? tr("Follows you", "Segue você") : tr("Not following you", "Não segue você");
         h2.insertAdjacentElement("afterend", badge);
       }}
     }}
@@ -1838,7 +1852,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const cb = document.createElement("button");
         cb.type = "button";
         cb.className = "if-inline-btn";
-        setButtonIconLabel(cb, "copy", "Copiar bio");
+        setButtonIconLabel(cb, "copy", tr("Copy bio", "Copiar bio"));
         cb.addEventListener("click", function () {{
           const bioSection = header.querySelector("section");
           copyToClipboard("bio", bioSection ? bioSection.textContent.trim() : "");
@@ -1938,7 +1952,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       followersSyncCancelled = true;
       bridge.send({{
         type: "followers_sync_progress",
-        message: "Cancelando sincronização...",
+        message: tr("Cancelling sync...", "Cancelando sincronização..."),
         finished: false,
         error: false
       }});
@@ -2006,7 +2020,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
     let syncFinishedEmitted = false;
     let syncFinalError = false;
-    let syncFinalMsg = "Sincronização finalizada.";
+    let syncFinalMsg = tr("Sync finished.", "Sincronização finalizada.");
 
     function emitSyncProgress(message, finished, error) {{
       if (finished) {{
@@ -2040,7 +2054,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       }}
 
       if (!userId) {{
-        const msg = "Faça login no Instagram primeiro.";
+        const msg = tr("Please log in to Instagram first.", "Faça login no Instagram primeiro.");
         emitSyncProgress(msg, true, true);
         showToast(msg);
         return;
@@ -2059,7 +2073,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         }});
         const infoParsed = await parseIgJsonResponse(infoResp);
         if (infoParsed.authRequired || infoParsed.status === 401 || infoParsed.status === 403) {{
-          const authMsg = "Sessão expirada. Faça login no Instagram novamente.";
+          const authMsg = tr("Session expired. Please log in to Instagram again.", "Sessão expirada. Faça login no Instagram novamente.");
           emitSyncProgress(authMsg, true, true);
           showToast(authMsg);
           return;
@@ -2159,7 +2173,13 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
               break;
             }}
 
-            const classified = classifyIgFailure(parsed, "Falha HTTP " + parsed.status + " ao ler " + kind);
+            const classified = classifyIgFailure(
+              parsed,
+              tr(
+                "HTTP failure " + parsed.status + " while reading " + kind,
+                "Falha HTTP " + parsed.status + " ao ler " + kind
+              )
+            );
             if (
               classified.outcome === "auth_required" ||
               classified.outcome === "checkpoint" ||
@@ -2184,7 +2204,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
                 ? Math.min(parsed.retryAfterSecs * 1000, getTiming("syncMaxRetryAfterMs", 60000))
                 : retryDelaysMs[attempt];
             emitSyncProgress(
-              "Aguardando limite do Instagram na sincronização (" + Math.max(1, Math.round(waitMs / 1000)) + "s)...",
+              tr("Waiting for Instagram sync rate limit (" + Math.max(1, Math.round(waitMs / 1000)) + "s)...", "Aguardando limite do Instagram na sincronização (" + Math.max(1, Math.round(waitMs / 1000)) + "s)..."),
               false,
               false
             );
@@ -2207,7 +2227,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             return {{
               ok: false,
               cancelled: false,
-              error: terminalErr || ("Erro ao ler " + kind + " (HTTP " + (parsed ? parsed.status : 0) + ")"),
+              error:
+                terminalErr ||
+                tr(
+                  "Error reading " + kind + " (HTTP " + (parsed ? parsed.status : 0) + ")",
+                  "Erro ao ler " + kind + " (HTTP " + (parsed ? parsed.status : 0) + ")"
+                ),
               usernames: usernames,
               entries: entries
             }};
@@ -2269,8 +2294,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
       if (followersSyncCancelled || followersRes.cancelled || followingRes.cancelled) {{
         persistPkCache(userId);
-        emitSyncProgress("Sincronização cancelada.", true, false);
-        showToast("Sincronização cancelada");
+        emitSyncProgress(tr("Sync cancelled.", "Sincronização cancelada."), true, false);
+        showToast(tr("Sync cancelled", "Sincronização cancelada"));
         return;
       }}
 
@@ -2280,7 +2305,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const failMsg =
           followersRes.error ||
           followingRes.error ||
-          "Sincronização incompleta; snapshot descartado para evitar dados incorretos.";
+          tr("Incomplete sync; snapshot discarded to avoid inaccurate data.", "Sincronização incompleta; snapshot descartado para evitar dados incorretos.");
         emitSyncProgress(failMsg, true, true);
         showToast(failMsg);
         return;
@@ -2300,12 +2325,14 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         complete: true
       }});
       const doneMsg =
-        "Seguidores sincronizados (" + followersRes.usernames.length + " / " + followingRes.usernames.length + ")";
+        tr("Followers synced (" + followersRes.usernames.length + " / " + followingRes.usernames.length + ")", "Seguidores sincronizados (" + followersRes.usernames.length + " / " + followingRes.usernames.length + ")");
       emitSyncProgress(doneMsg, true, false);
       showToast(doneMsg);
       enhanceProfileSection();
     }} catch (err) {{
-      const errMsg = "Erro ao sincronizar seguidores: " + (err && err.message ? err.message : "falha de rede");
+      const errMsg =
+        tr("Error syncing followers: ", "Erro ao sincronizar seguidores: ") +
+        (err && err.message ? err.message : tr("network failure", "falha de rede"));
       emitSyncProgress(errMsg, true, true);
       showToast(errMsg);
     }} finally {{
@@ -2318,6 +2345,212 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
   }}
 
   bridge.onSyncFollowers(runFollowersSync);
+
+  // ── Target Profile Follower & Following Tracker ────────────────────────
+  let targetSyncRunning = false;
+  let targetSyncCancelled = false;
+
+  if (typeof bridge.onCancelTargetFollowersSync === "function") {{
+    bridge.onCancelTargetFollowersSync(function () {{
+      if (targetSyncRunning) {{
+        targetSyncCancelled = true;
+      }}
+    }});
+  }}
+
+  async function runTargetFollowersSync(cmd) {{
+    const rawTarget = String((cmd && cmd.target_username) || "")
+      .trim()
+      .replace(/^https?:\/\/(www\.)?instagram\.com\//i, "")
+      .replace(/^@+/, "")
+      .split(/[/?#]/)[0]
+      .trim()
+      .toLowerCase();
+    if (!rawTarget) return;
+
+    if (targetSyncRunning) {{
+      showToast(tr("A target sync is already running.", "Já existe uma sincronização de perfil em andamento."));
+      return;
+    }}
+    targetSyncRunning = true;
+    targetSyncCancelled = false;
+
+    let finalSent = false;
+    function emitTargetProgress(msg, finished, error) {{
+      if (finished) finalSent = true;
+      bridge.send({{
+        type: "target_followers_sync_progress",
+        target_username: rawTarget,
+        message: String(msg || ""),
+        finished: Boolean(finished),
+        error: Boolean(error)
+      }});
+    }}
+
+    try {{
+      if (IS_DEMO_SANDBOX) {{
+        const demoFollowers = [
+          {{ username: "lucas.dev", user_id: "100010" }},
+          {{ username: "rust.br", user_id: "100002" }}
+        ];
+        const demoFollowing = [
+          {{ username: "lucas.dev", user_id: "100010" }},
+          {{ username: "design.daily", user_id: "100003" }}
+        ];
+        bridge.send({{
+          type: "target_followers_sync",
+          target_username: rawTarget,
+          target_user_id: "100001",
+          followers: demoFollowers,
+          following: demoFollowing
+        }});
+        emitTargetProgress(tr("Demo target synced.", "Perfil demo sincronizado."), true, false);
+        return;
+      }}
+
+      emitTargetProgress(tr("Looking up @" + rawTarget + "...", "Consultando @" + rawTarget + "..."), false, false);
+      const wpResp = await apiFetch("/api/v1/users/web_profile_info/?username=" + encodeURIComponent(rawTarget), {{
+        credentials: "include",
+        redirect: "manual",
+        headers: igApiHeaders()
+      }});
+      const wpParsed = await parseIgJsonResponse(wpResp);
+      if (wpParsed.authRequired || wpParsed.status === 401 || wpParsed.status === 403) {{
+        const msg = tr("Session expired. Please log in to Instagram again.", "Sessão expirada. Faça login no Instagram novamente.");
+        emitTargetProgress(msg, true, true);
+        showToast(msg);
+        return;
+      }}
+      const u = wpParsed.ok && wpParsed.payload && wpParsed.payload.data && wpParsed.payload.data.user;
+      if (!u || !(u.id || u.pk)) {{
+        const msg = tr("Profile @" + rawTarget + " not found.", "Perfil @" + rawTarget + " não encontrado.");
+        emitTargetProgress(msg, true, true);
+        showToast(msg);
+        return;
+      }}
+      const targetUserId = String(u.id || u.pk);
+      const isPrivate = Boolean(u.is_private);
+      const followedByViewer = Boolean(u.followed_by_viewer);
+      const viewerId = getCookie("ds_user_id");
+      if (isPrivate && !followedByViewer && viewerId !== targetUserId) {{
+        const msg = tr("Profile @" + rawTarget + " is private and you don't follow it.", "Perfil @" + rawTarget + " é privado e você não o segue.");
+        emitTargetProgress(msg, true, true);
+        showToast(msg);
+        return;
+      }}
+
+      const reportedFollowers = u.edge_followed_by && typeof u.edge_followed_by.count === "number" ? u.edge_followed_by.count : null;
+      const reportedFollowing = u.edge_follow && typeof u.edge_follow.count === "number" ? u.edge_follow.count : null;
+      const retryDelaysMs = [4000, 8000, 16000];
+      const counts = {{ followers: 0, following: 0 }};
+      let aborted = false;
+
+      function emitCounts() {{
+        const fTot = reportedFollowers != null ? "/" + reportedFollowers : "";
+        const gTot = reportedFollowing != null ? "/" + reportedFollowing : "";
+        emitTargetProgress(
+          tr(
+            "Syncing @" + rawTarget + ": followers (" + counts.followers + fTot + ") · following (" + counts.following + gTot + ")...",
+            "Sincronizando @" + rawTarget + ": seguidores (" + counts.followers + fTot + ") · seguindo (" + counts.following + gTot + ")..."
+          ),
+          false,
+          false
+        );
+      }}
+
+      async function paginateTarget(kind) {{
+        const entries = [];
+        const seenUsers = new Set();
+        const seenCursors = new Set();
+        let maxId = "";
+        while (!targetSyncCancelled && !aborted) {{
+          let qs = "count=50";
+          if (maxId) qs += "&max_id=" + encodeURIComponent(maxId);
+          const url = "/api/v1/friendships/" + encodeURIComponent(targetUserId) + "/" + kind + "/?" + qs;
+          let parsed = null;
+          for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {{
+            if (targetSyncCancelled || aborted) return {{ ok: false, cancelled: true, entries: [] }};
+            const resp = await apiFetch(url, {{ credentials: "include", redirect: "manual", headers: igApiHeaders() }});
+            parsed = await parseIgJsonResponse(resp);
+            if (parsed.ok) break;
+            if (parsed.status === 429 && attempt < retryDelaysMs.length) {{
+              await sleepMs(retryDelaysMs[attempt]);
+              continue;
+            }}
+            aborted = true;
+            return {{ ok: false, cancelled: false, error: parsed.detail || ("HTTP " + (parsed.status || 0)), entries: [] }};
+          }}
+          const data = (parsed && parsed.payload) || {{}};
+          const users = Array.isArray(data.users) ? data.users : [];
+          for (let i = 0; i < users.length; i++) {{
+            const item = users[i];
+            const uname = item && item.username ? String(item.username).trim() : "";
+            if (!uname) continue;
+            const lower = uname.toLowerCase();
+            if (!seenUsers.has(lower)) {{
+              seenUsers.add(lower);
+              const pkStr = item.pk != null ? String(item.pk) : (item.id != null ? String(item.id) : null);
+              entries.push({{ username: uname, user_id: pkStr }});
+            }}
+          }}
+          counts[kind] = entries.length;
+          emitCounts();
+          if (data.next_max_id == null || String(data.next_max_id).trim() === "") {{
+            return {{ ok: true, cancelled: false, entries: entries }};
+          }}
+          const nextCursor = String(data.next_max_id);
+          if (seenCursors.has(nextCursor)) {{
+            return {{ ok: true, cancelled: false, entries: entries }};
+          }}
+          seenCursors.add(nextCursor);
+          maxId = nextCursor;
+          await sleepMs(280 + Math.floor(Math.random() * 240));
+        }}
+        return {{ ok: false, cancelled: targetSyncCancelled, entries: [] }};
+      }}
+
+      emitTargetProgress(
+        tr("Syncing @" + rawTarget + " followers and following...", "Sincronizando seguidores e seguindo de @" + rawTarget + "..."),
+        false,
+        false
+      );
+      const [fRes, gRes] = await Promise.all([paginateTarget("followers"), paginateTarget("following")]);
+      if (targetSyncCancelled || fRes.cancelled || gRes.cancelled) {{
+        emitTargetProgress(tr("Target sync cancelled.", "Sincronização do perfil cancelada."), true, false);
+        return;
+      }}
+      if (!fRes.ok || !gRes.ok) {{
+        const errTxt = fRes.error || gRes.error || tr("Incomplete target sync; snapshot discarded.", "Sincronização incompleta; snapshot descartado.");
+        emitTargetProgress(errTxt, true, true);
+        showToast(errTxt);
+        return;
+      }}
+
+      bridge.send({{
+        type: "target_followers_sync",
+        target_username: rawTarget,
+        target_user_id: targetUserId,
+        followers: fRes.entries,
+        following: gRes.entries
+      }});
+      const okMsg = tr(
+        "Synced @" + rawTarget + " (" + fRes.entries.length + " followers · " + gRes.entries.length + " following)",
+        "Sincronizado @" + rawTarget + " (" + fRes.entries.length + " seguidores · " + gRes.entries.length + " seguindo)"
+      );
+      emitTargetProgress(okMsg, true, false);
+      showToast(okMsg);
+    }} catch (err) {{
+      emitTargetProgress(tr("Target sync error: ", "Erro ao sincronizar perfil: ") + (err && err.message ? err.message : "network"), true, true);
+    }} finally {{
+      if (!finalSent) emitTargetProgress("", true, false);
+      targetSyncRunning = false;
+      targetSyncCancelled = false;
+    }}
+  }}
+
+  if (typeof bridge.onSyncTargetFollowers === "function") {{
+    bridge.onSyncTargetFollowers(runTargetFollowersSync);
+  }}
 
   // ── Automated Non-Reciprocal Unfollow Engine (2026 Polaris Protocol) ────
   let autoUnfollowRunning = false;
@@ -2346,7 +2579,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     }} else {{
       bridge.send({{
         type: "unfollow_progress",
-        message: "Interrompido.",
+        message: tr("Interrupted.", "Interrompido."),
         done: 0,
         total: 0,
         running: false,
@@ -2366,7 +2599,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
   async function lookupUserPkForUnfollow(username, accountId) {{
     const key = String(username || "").trim().replace(/^@/, "").toLowerCase();
     if (!key) {{
-      return {{ pk: null, outcome: "not_found", error: "Nome de usuário vazio.", retryAfterSecs: null }};
+      return {{ pk: null, outcome: "not_found", error: tr("Empty username.", "Nome de usuário vazio."), retryAfterSecs: null }};
     }}
     ensurePkCacheScope(accountId);
     if (userPkCache.has(key)) {{
@@ -2374,7 +2607,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     }}
 
     let sawNotFoundOrCleanMiss = false;
-    let lastError = "Não foi possível localizar o ID de @" + key;
+    let lastError = tr("Could not find user ID for @" + key, "Não foi possível localizar o ID de @" + key);
 
     // 1. Primary: GET /api/v1/users/web_profile_info/?username=...
     try {{
@@ -2394,7 +2627,13 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         }}
         sawNotFoundOrCleanMiss = true;
       }} else {{
-        const c = classifyIgFailure(parsed, "Falha HTTP " + parsed.status + " ao consultar @" + key);
+        const c = classifyIgFailure(
+          parsed,
+          tr(
+            "HTTP failure " + parsed.status + " while looking up @" + key,
+            "Falha HTTP " + parsed.status + " ao consultar @" + key
+          )
+        );
         if (
           c.outcome === "auth_required" ||
           c.outcome === "checkpoint" ||
@@ -2436,7 +2675,13 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         }}
         sawNotFoundOrCleanMiss = true;
       }} else if (!parsed.ok) {{
-        const c = classifyIgFailure(parsed, "Falha HTTP " + parsed.status + " no topsearch para @" + key);
+        const c = classifyIgFailure(
+          parsed,
+          tr(
+            "HTTP failure " + parsed.status + " in top search for @" + key,
+            "Falha HTTP " + parsed.status + " no topsearch para @" + key
+          )
+        );
         if (
           c.outcome === "auth_required" ||
           c.outcome === "checkpoint" ||
@@ -2475,7 +2720,13 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         }}
         sawNotFoundOrCleanMiss = true;
       }} else if (!parsed.ok) {{
-        const c = classifyIgFailure(parsed, "Falha HTTP " + parsed.status + " na busca por @" + key);
+        const c = classifyIgFailure(
+          parsed,
+          tr(
+            "HTTP failure " + parsed.status + " while searching for @" + key,
+            "Falha HTTP " + parsed.status + " na busca por @" + key
+          )
+        );
         if (
           c.outcome === "auth_required" ||
           c.outcome === "checkpoint" ||
@@ -2495,7 +2746,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       return {{
         pk: null,
         outcome: "not_found",
-        error: "Conta @" + key + " não encontrada ou desativada.",
+        error: tr("Account @" + key + " not found or deactivated.", "Conta @" + key + " não encontrada ou desativada."),
         retryAfterSecs: null
       }};
     }}
@@ -2559,7 +2810,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     }} catch (err) {{
       return {{
         outcome: "error",
-        error: err && err.message ? err.message : "Erro de rede no fallback GraphQL",
+        error: err && err.message ? err.message : tr("Network error in the GraphQL fallback", "Erro de rede no fallback GraphQL"),
         retryAfterSecs: null,
         endpointUsed: "graphql_xdt_destroy_friendship"
       }};
@@ -2585,7 +2836,13 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       }}
     }}
 
-    const c = classifyIgFailure(parsed, "Falha GraphQL HTTP " + parsed.status + " ao deixar de seguir @" + username);
+    const c = classifyIgFailure(
+      parsed,
+      tr(
+        "GraphQL HTTP failure " + parsed.status + " while unfollowing @" + username,
+        "Falha GraphQL HTTP " + parsed.status + " ao deixar de seguir @" + username
+      )
+    );
     // HTTP 404 on /api/graphql means endpoint/doc_id error, never "user not found"
     const gqlOutcome = c.outcome === "not_found" ? "error" : c.outcome;
     return {{
@@ -2675,7 +2932,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     }} catch (err) {{
       return {{
         outcome: "error",
-        error: err && err.message ? err.message : ("Erro de rede ao deixar de seguir @" + username),
+        error:
+          err && err.message ? err.message : tr("Network error while unfollowing @" + username, "Erro de rede ao deixar de seguir @" + username),
         retryAfterSecs: null,
         endpointUsed: "rest_destroy"
       }};
@@ -2699,7 +2957,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
     const classified = classifyIgFailure(
       parsed,
-      "Falha HTTP " + parsed.status + " ao deixar de seguir @" + username
+      tr(
+        "HTTP failure " + parsed.status + " while unfollowing @" + username,
+        "Falha HTTP " + parsed.status + " ao deixar de seguir @" + username
+      )
     );
 
     // Fallback to browser Web GraphQL (`xdt_destroy_friendship`) when:
@@ -2977,7 +3238,11 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       emitProgress({{
         state: "paused",
         running: true,
-        message: "Lote pausado (" + processed + "/" + total + "). Clique em Continuar para retomar."
+        message:
+          tr(
+            "Batch paused (" + processed + "/" + total + "). Click Resume to continue.",
+            "Lote pausado (" + processed + "/" + total + "). Clique em Continuar para retomar."
+          )
       }});
       const pollMs = getTiming("pausePollMs", 200);
       while (autoUnfollowPaused && !autoUnfollowStop) {{
@@ -2988,7 +3253,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         emitProgress({{
           state: "running",
           running: true,
-          message: "Retomando lote (" + processed + "/" + total + ")..."
+          message: tr(
+            "Resuming batch (" + processed + "/" + total + ")...",
+            "Retomando lote (" + processed + "/" + total + ")..."
+          )
         }});
       }}
     }}
@@ -3007,7 +3275,11 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           running: true,
           cooldownSecs: remainingSecs,
           errorDetail: errorDetail || null,
-          message: reasonLabel + " (" + remainingSecs + "s restantes)..."
+          message:
+            tr(
+              reasonLabel + " (" + remainingSecs + "s remaining)...",
+              reasonLabel + " (" + remainingSecs + "s restantes)..."
+            )
         }});
         let chunkLeft = tickMs;
         while (chunkLeft > 0 && !autoUnfollowStop && !autoUnfollowPaused) {{
@@ -3024,7 +3296,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         state: "running",
         running: true,
         cooldownSecs: 0,
-        message: "Cooldown concluído; retomando lote..."
+        message: tr("Cooldown finished; resuming batch...", "Cooldown concluído; retomando lote...")
       }});
       return "done";
     }}
@@ -3046,7 +3318,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           emitProgress({{
             state: "running",
             running: true,
-            message: "Deixando de seguir (" + processed + "/" + total + ") · próximo em " + secsLeft + "s..."
+            message: tr("Unfollowing (" + processed + "/" + total + ") · next in " + secsLeft + "s...", "Deixando de seguir (" + processed + "/" + total + ") · próximo em " + secsLeft + "s...")
           }});
         }}
         const step = Math.min(250, left);
@@ -3062,14 +3334,14 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         state: "stopped",
         running: false,
         cooldownSecs: 0,
-        message: "Interrompido pelo usuário (" + processed + "/" + total + ")."
+        message: tr("Stopped by user (" + processed + "/" + total + ").", "Interrompido pelo usuário (" + processed + "/" + total + ").")
       }});
     }}
 
     emitProgress({{
       state: "running",
       running: true,
-      message: "Iniciando lote (" + total + " contas)..."
+      message: tr("Starting batch (" + total + " accounts)...", "Iniciando lote (" + total + " contas)...")
     }});
 
     try {{
@@ -3110,7 +3382,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             emitProgress({{
               state: "running",
               running: true,
-              message: "Pré-verificação pulou " + sessionSkipped + " conta(s) (mútuas / já removidas)."
+              message: tr(
+                "Pre-check skipped " + sessionSkipped + " account(s) (mutual / already removed).",
+                "Pré-verificação pulou " + sessionSkipped + " conta(s) (mútuas / já removidas)."
+              )
             }});
           }}
         }} else {{
@@ -3119,7 +3394,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             emitProgress({{
               state: "running",
               running: true,
-              message: "Pré-verificando " + knownCount + " contas com show_many..."
+              message: tr(
+                "Pre-checking " + knownCount + " accounts with show_many...",
+                "Pré-verificando " + knownCount + " contas com show_many..."
+              )
             }});
             const statusMap = await precheckFriendshipsShowMany(workQueue, async function () {{
               if (autoUnfollowStop) return false;
@@ -3160,7 +3438,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
                 emitProgress({{
                   state: "running",
                   running: true,
-                  message: "Pré-verificação pulou " + sessionSkipped + " conta(s) sem gastar ações."
+                  message: tr(
+                    "Pre-check skipped " + sessionSkipped + " account(s) without spending actions.",
+                    "Pré-verificação pulou " + sessionSkipped + " conta(s) sem gastar ações."
+                  )
                 }});
               }}
             }}
@@ -3190,11 +3471,18 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             running: false,
             errorDetail: "daily_cap_reached",
             message:
-              "Limite diário seguro atingido (" +
-              (alreadyDoneDay + sessionSucceeded) +
-              "/" +
-              dailyCap +
-              " em 24h). Fila preservada para continuar depois."
+              tr(
+                "Safe daily cap reached (" +
+                  (alreadyDoneDay + sessionSucceeded) +
+                  "/" +
+                  dailyCap +
+                  " in 24h). Queue preserved to continue later.",
+                "Limite diário seguro atingido (" +
+                  (alreadyDoneDay + sessionSucceeded) +
+                  "/" +
+                  dailyCap +
+                  " em 24h). Fila preservada para continuar depois."
+              )
           }});
           return;
         }}
@@ -3204,11 +3492,18 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             running: false,
             errorDetail: "hourly_cap_reached",
             message:
-              "Limite horário seguro atingido (" +
-              (alreadyDoneHour + sessionSucceeded) +
-              "/" +
-              hourlyCap +
-              " em 1h). Fila preservada para continuar depois."
+              tr(
+                "Safe hourly cap reached (" +
+                  (alreadyDoneHour + sessionSucceeded) +
+                  "/" +
+                  hourlyCap +
+                  " in 1h). Queue preserved to continue later.",
+                "Limite horário seguro atingido (" +
+                  (alreadyDoneHour + sessionSucceeded) +
+                  "/" +
+                  hourlyCap +
+                  " em 1h). Fila preservada para continuar depois."
+              )
           }});
           return;
         }}
@@ -3253,7 +3548,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             emitProgress({{
               state: "running",
               running: true,
-              message: "Deixou de seguir @" + rawUser + " (" + (sessionSucceeded + sessionSkipped) + "/" + total + ")"
+              message: tr(
+                "Unfollowed @" + rawUser + " (" + (sessionSucceeded + sessionSkipped) + "/" + total + ")",
+                "Deixou de seguir @" + rawUser + " (" + (sessionSucceeded + sessionSkipped) + "/" + total + ")"
+              )
             }});
           }}
           continue;
@@ -3291,14 +3589,23 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
                 running: false,
                 errorDetail: lookup.error,
                 message: isRiskyMode
-                  ? "Modo Risky interrompido por limite do Instagram: " + lookup.error
-                  : "3 limites temporários consecutivos ao consultar perfis. Lote pausado por segurança."
+                  ? tr(
+                      "Risky mode halted by Instagram rate limit: " + lookup.error,
+                      "Modo Risky interrompido por limite do Instagram: " + lookup.error
+                    )
+                  : tr(
+                      "3 consecutive rate limits while looking up profiles. Batch paused for safety.",
+                      "3 limites temporários consecutivos ao consultar perfis. Lote pausado por segurança."
+                    )
               }});
               return;
             }}
             const cdRes = await runInterruptibleCooldown(
               cooldownSecs,
-              "Limite temporário (HTTP 429) — cooldown automático",
+              tr(
+                "Temporary rate limit (HTTP 429) — automatic cooldown",
+                "Limite temporário (HTTP 429) — cooldown automático"
+              ),
               lookup.error
             );
             if (cdRes === "stopped") {{
@@ -3321,7 +3628,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
               state: "halted_limit",
               running: false,
               errorDetail: lookup.error,
-              message: "Bloqueio de ação do Instagram: " + lookup.error
+              message: tr(
+                "Instagram action block: " + lookup.error,
+                "Bloqueio de ação do Instagram: " + lookup.error
+              )
             }});
             return;
           }} else if (lookup.outcome === "checkpoint" || lookup.outcome === "auth_required") {{
@@ -3360,7 +3670,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
               emitProgress({{
                 state: "running",
                 running: true,
-                message: "Conta @" + rawUser + " não encontrada; pulando sem atraso..."
+                message: tr(
+                  "Account @" + rawUser + " not found; skipping without delay...",
+                  "Conta @" + rawUser + " não encontrada; pulando sem atraso..."
+                )
               }});
             }}
             continue;
@@ -3382,7 +3695,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
                 state: "halted_error",
                 running: false,
                 errorDetail: lookup.error,
-                message: "3 erros consecutivos; lote interrompido: " + lookup.error
+                message: tr(
+                  "3 consecutive errors; batch halted: " + lookup.error,
+                  "3 erros consecutivos; lote interrompido: " + lookup.error
+                )
               }});
               return;
             }}
@@ -3425,14 +3741,21 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             emitProgress({{
               state: "running",
               running: true,
-              message: "Deixou de seguir @" + rawUser + " (" + (sessionSucceeded + sessionSkipped + sessionFailed) + "/" + total + ")"
+              message: tr(
+                "Unfollowed @" + rawUser + " (" + (sessionSucceeded + sessionSkipped + sessionFailed) + "/" + total + ")",
+                "Deixou de seguir @" + rawUser + " (" + (sessionSucceeded + sessionSkipped + sessionFailed) + "/" + total + ")"
+              )
             }});
             if (burstSize > 0 && burstWrites >= burstSize && burstPauseMaxSecs > 0) {{
               burstWrites = 0;
               const pauseSecs =
                 burstPauseMinSecs +
                 Math.floor(Math.random() * (burstPauseMaxSecs - burstPauseMinSecs + 1));
-              const cdRes = await runInterruptibleCooldown(pauseSecs, "Pausa de segurança entre rajadas", null);
+              const cdRes = await runInterruptibleCooldown(
+                pauseSecs,
+                tr("Safety pause between bursts", "Pausa de segurança entre rajadas"),
+                null
+              );
               if (cdRes === "stopped") {{
                 emitStopped();
                 return;
@@ -3473,7 +3796,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             emitProgress({{
               state: "running",
               running: true,
-              message: "Pulando @" + rawUser + " (" + res.outcome + ") sem atraso..."
+              message: tr(
+                "Skipping @" + rawUser + " (" + res.outcome + ") without delay...",
+                "Pulando @" + rawUser + " (" + res.outcome + ") sem atraso..."
+              )
             }});
           }}
           continue; // ZERO unfollow sleep on skipped items
@@ -3506,14 +3832,23 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
               running: false,
               errorDetail: res.error,
               message: isRiskyMode
-                ? "Modo Risky interrompido por limite do Instagram: " + res.error
-                : "3 limites temporários consecutivos (HTTP 429). Lote interrompido por segurança."
+                ? tr(
+                    "Risky mode halted by Instagram rate limit: " + res.error,
+                    "Modo Risky interrompido por limite do Instagram: " + res.error
+                  )
+                : tr(
+                    "3 consecutive rate limits (HTTP 429). Batch halted for safety.",
+                    "3 limites temporários consecutivos (HTTP 429). Lote interrompido por segurança."
+                  )
             }});
             return;
           }}
           const cdRes = await runInterruptibleCooldown(
             cooldownSecs,
-            "Limite temporário (HTTP 429) — aguardando retomada automática",
+            tr(
+              "Temporary rate limit (HTTP 429) — waiting to resume automatically",
+              "Limite temporário (HTTP 429) — aguardando retomada automática"
+            ),
             res.error
           );
           if (cdRes === "stopped") {{
@@ -3538,7 +3873,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             state: "halted_limit",
             running: false,
             errorDetail: res.error,
-            message: "Bloqueio de ação do Instagram: " + res.error
+            message: tr(
+              "Instagram action block: " + res.error,
+              "Bloqueio de ação do Instagram: " + res.error
+            )
           }});
           return; // NEVER retry feedback_required / spam
         }}
@@ -3560,8 +3898,14 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             errorDetail: res.error,
             message:
               res.outcome === "checkpoint"
-                ? "Instagram solicitou verificação de segurança (checkpoint). Resolva no WebView."
-                : "Sessão expirada ou login necessário no Instagram."
+                ? tr(
+                    "Instagram requested a security verification (checkpoint). Resolve it in the WebView.",
+                    "Instagram solicitou verificação de segurança (checkpoint). Resolva no WebView."
+                  )
+                : tr(
+                    "Session expired or Instagram login required.",
+                    "Sessão expirada ou login necessário no Instagram."
+                  )
           }});
           return;
         }}
@@ -3588,8 +3932,14 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             running: false,
             errorDetail: res.error,
             message: isRiskyMode
-              ? "Modo Risky interrompido por erro/timeout: " + res.error
-              : "3 erros consecutivos; lote interrompido: " + res.error
+              ? tr(
+                  "Risky mode halted by error/timeout: " + res.error,
+                  "Modo Risky interrompido por erro/timeout: " + res.error
+                )
+              : tr(
+                  "3 consecutive errors; batch halted: " + res.error,
+                  "3 erros consecutivos; lote interrompido: " + res.error
+                )
           }});
           return;
         }}
@@ -3602,20 +3952,31 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           state: "halted_error",
           running: false,
           errorDetail: lastErrorDetail,
-          message: "Falha ao deixar de seguir: " + (lastErrorDetail || (sessionFailed + " erro(s)."))
+          message:
+            tr("Unfollow failed: ", "Falha ao deixar de seguir: ") +
+            (lastErrorDetail ||
+              tr(sessionFailed + " error(s).", sessionFailed + " erro(s)."))
         }});
       }} else {{
-        const parts = [sessionSucceeded + " removida(s)"];
-        if (sessionSkipped > 0) parts.push(sessionSkipped + " pulada(s)");
-        if (sessionFailed > 0) parts.push(sessionFailed + " falha(s)");
+        const parts = [
+          tr(sessionSucceeded + " removed", sessionSucceeded + " removida(s)")
+        ];
+        if (sessionSkipped > 0) {{
+          parts.push(tr(sessionSkipped + " skipped", sessionSkipped + " pulada(s)"));
+        }}
+        if (sessionFailed > 0) {{
+          parts.push(tr(sessionFailed + " failed", sessionFailed + " falha(s)"));
+        }}
         emitProgress({{
           state: "completed",
           running: false,
-          message: "Concluído: " + parts.join(", ") + " de " + total + "."
+          message:
+            tr("Completed: ", "Concluído: ") + parts.join(", ") + tr(" of " + total + ".", " de " + total + ".")
         }});
       }}
     }} catch (err) {{
-      const msg = err && err.message ? err.message : "Erro inesperado no motor de unfollow.";
+      const msg =
+        err && err.message ? err.message : tr("Unexpected error in the unfollow engine.", "Erro inesperado no motor de unfollow.");
       emitProgress({{
         state: "halted_error",
         running: false,
@@ -3629,7 +3990,9 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           state: autoUnfollowStop ? "stopped" : "halted_error",
           running: false,
           errorDetail: lastErrorDetail,
-          message: autoUnfollowStop ? "Interrompido pelo usuário." : "Lote encerrado."
+          message: autoUnfollowStop
+            ? tr("Interrupted by user.", "Interrompido pelo usuário.")
+            : tr("Batch finished.", "Lote encerrado.")
         }});
       }}
       autoUnfollowRunning = false;
@@ -3649,7 +4012,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     if (targets.length === 0) {{
       bridge.send({{
         type: "unfollow_progress",
-        message: "Nenhuma conta na fila para deixar de seguir.",
+        message: tr("No accounts queued to unfollow.", "Nenhuma conta na fila para deixar de seguir."),
         done: 0,
         total: 0,
         running: false,
@@ -3671,7 +4034,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     if (autoUnfollowRunning) {{
       bridge.send({{
         type: "unfollow_progress",
-        message: "Já existe um lote de unfollow em andamento.",
+        message: tr("An unfollow batch is already running.", "Já existe um lote de unfollow em andamento."),
         done: 0,
         total: targets.length,
         running: false,
@@ -3738,7 +4101,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           label.style.display = "inline-flex";
           label.style.alignItems = "center";
           label.style.gap = "6px";
-          setButtonIconLabel(label, "lock", "Conversa protegida por senha");
+          setButtonIconLabel(label, "lock", tr("Password-protected chat", "Conversa protegida por senha"));
           const unlockBtn = document.createElement("button");
           unlockBtn.type = "button";
           unlockBtn.className = "if-dl-btn if-dl-btn-primary";
@@ -3769,7 +4132,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         setButtonIconLabel(readBtn, "check", "Marcar como lida");
         readBtn.addEventListener("click", function () {{
           bridge.markRead(tid);
-          showToast("Conversa marcada como lida");
+          showToast(tr("Conversation marked as read", "Conversa marcada como lida"));
         }});
         header.appendChild(readBtn);
       }}
@@ -3783,7 +4146,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         btn.type = "button";
         btn.className = "if-inline-btn";
         btn.setAttribute("data-if-forward-btn", "1");
-        setButtonIconLabel(btn, "forward", "Encaminhar");
+        setButtonIconLabel(btn, "forward", tr("Forward", "Encaminhar"));
         btn.addEventListener("click", function () {{
           const thread = msgEl.closest("[data-thread-id]");
           bridge.send({{
@@ -3793,7 +4156,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             text: (msgEl.querySelector("[data-if-msg-text]") || msgEl).textContent.trim(),
             media_url: msgEl.getAttribute("data-media-url") || null
           }});
-          showToast("Mensagem encaminhada");
+          showToast(tr("Message forwarded", "Mensagem encaminhada"));
         }});
         msgEl.appendChild(btn);
       }});
@@ -3874,6 +4237,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       if (f.type.indexOf("video/") === 0 || f.type.indexOf("image/") === 0) {{
         try {{
           const objUrl = URL.createObjectURL(f);
+          // Object URLs pin the full Blob bytes (pasted/dropped media can be
+          // hundreds of MB) for the lifetime of the document. Revoke 200s after
+          // capture — 20s past the 180s recent-outgoing-media lookup window.
+          setTimeout(function () {{
+            try {{ URL.revokeObjectURL(objUrl); }} catch (_) {{}}
+          }}, 200000);
           if (typeof bridge.recordOutgoingMedia === "function") {{
             bridge.recordOutgoingMedia(tid, objUrl, f.type.indexOf("video/") === 0 ? "video" : "image");
           }}
@@ -4350,7 +4719,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         if (audioUrl && /^https?:\/\//i.test(audioUrl)) {{
           const aud = document.createElement("audio");
           aud.src = audioUrl;
-          aud.preload = "auto";
+          aud.preload = "none";
           aud.muted = false;
           aud.volume = 1;
           aud.style.display = "none";
@@ -4407,9 +4776,9 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const img = document.createElement("img");
         img.className = "if-ad-media";
         img.src = mediaUrl;
-        img.alt = "Mídia apagada preservada";
+        img.alt = tr("Preserved deleted media", "Mídia apagada preservada");
         img.addEventListener("click", function () {{
-          openMediaLightbox(mediaUrl, "Mídia apagada (preservada)", false, "direct_media");
+          openMediaLightbox(mediaUrl, tr("Deleted media (preserved)", "Mídia apagada (preservada)"), false, "direct_media");
         }});
         bubble.appendChild(img);
       }}
@@ -4420,7 +4789,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
     const textSpan = document.createElement("span");
     textSpan.className = "if-ad-text";
-    textSpan.textContent = textVal || (mediaUrl ? "Mídia" : "Mensagem apagada");
+    textSpan.textContent = textVal || (mediaUrl ? tr("Media", "Mídia") : tr("Deleted message", "Mensagem apagada"));
     topRow.appendChild(textSpan);
 
     const hm = formatShortTimeHm(it.original_timestamp || it.deleted_at);
@@ -4434,7 +4803,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
     const notice = document.createElement("div");
     notice.className = "if-ad-notice";
-    notice.textContent = "Apagada pelo remetente (preservada)";
+    notice.textContent = tr("Deleted by sender (preserved)", "Apagada pelo remetente (preservada)");
     bubble.appendChild(notice);
 
     row.appendChild(bubble);
@@ -4634,7 +5003,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     const now = Date.now();
     for (let i = recentRemovedRows.length - 1; i >= 0; i--) {{
       const entry = recentRemovedRows[i];
-      if (!entry || now - entry.ts > 2500) continue;
+      if (!entry || now - entry.ts > 2500) {{
+        // Evict stale entries: they pin detached message subtrees (with decoded
+        // media) for the rest of the session if left in place.
+        recentRemovedRows.splice(i, 1);
+        continue;
+      }}
       if (!entry.parent || !document.contains(entry.parent)) continue;
       recentRemovedRows.splice(i, 1);
       inPlacePreservedIds.add(mid);
@@ -5012,6 +5386,9 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     const last = ssrRefreshCooldown.get(threadId) || 0;
     if (now - last >= 10000) {{
       ssrRefreshCooldown.set(threadId, now);
+      while (ssrRefreshCooldown.size > 200) {{
+        ssrRefreshCooldown.delete(ssrRefreshCooldown.keys().next().value);
+      }}
       try {{
         const resp = await fetch("/direct/t/" + encodeURIComponent(threadId) + "/", {{
           credentials: "include"
@@ -5072,7 +5449,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
   async function openOrDownloadDirectViewOnce(bubbleEl, downloadOnly, forceMobileFallback) {{
     const threadId = extractActiveDirectThreadId(bubbleEl);
     if (!threadId) {{
-      showToast("Abra a conversa do Direct para visualizar esta mídia.");
+      showToast(tr("Open the Direct thread to view this media.", "Abra a conversa do Direct para visualizar esta mídia."));
       return;
     }}
 
@@ -5097,9 +5474,9 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
           allow_mobile_fallback: true,
           download_only: Boolean(downloadOnly)
         }});
-        showToast("Buscando mídia via API móvel...");
+        showToast(tr("Fetching media via mobile API...", "Buscando mídia via API móvel..."));
       }} else {{
-        showToast("API móvel disponível apenas no aplicativo desktop.");
+        showToast(tr("Mobile API is only available in the desktop app.", "API móvel disponível apenas no aplicativo desktop."));
       }}
       return;
     }}
@@ -5129,7 +5506,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         }}
       }}
       if (vaultItems.length === 0) {{
-        showToast("Verificando mídia temporária...");
+        showToast(tr("Checking temporary media...", "Verificando mídia temporária..."));
         allCached = await refreshThreadFromWebLayers(threadId);
         readyCached = allCached.filter(hasViewOnceSource);
         aliases = typeof bridge.getThreadAliases === "function" ? bridge.getThreadAliases(threadId) : aliases;
@@ -5220,7 +5597,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         download_only: Boolean(downloadOnly)
       }});
       if (downloadOnly) {{
-        showToast("Salvando mídia temporária no cofre...");
+        showToast(tr("Saving temporary media to Vault...", "Salvando mídia temporária no cofre..."));
       }}
       return;
     }}
@@ -5237,7 +5614,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       }} else {{
         openMediaLightbox(
           chosen.mediaUrl,
-          "Mídia temporária (" + (chosen.viewMode || "once") + ")",
+          tr(
+            "Temporary media (" + (chosen.viewMode || "once") + ")",
+            "Mídia temporária (" + (chosen.viewMode || "once") + ")"
+          ),
           true,
           "view_once",
           chosen.mediaType === "video"
@@ -5246,7 +5626,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       return;
     }}
 
-    showToast("Mídia temporária não liberada pela web. Use o botão API móvel no visualizador.");
+    showToast(
+      tr(
+        "Temporary media not released by the web. Use the Mobile API button in the viewer.",
+        "Mídia temporária não liberada pela web. Use o botão API móvel no visualizador."
+      )
+    );
   }}
 
   function syncDirectViewOnceHeaderPill(bubblesCount) {{
@@ -5386,7 +5771,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         const openBtn = document.createElement("button");
         openBtn.type = "button";
         openBtn.className = "if-dl-btn if-dl-btn-primary";
-        setButtonIconLabel(openBtn, "eye", "Abrir mídia");
+        setButtonIconLabel(openBtn, "eye", tr("Open media", "Abrir mídia"));
         openBtn.addEventListener("click", function (ev) {{
           ev.preventDefault();
           ev.stopPropagation();
@@ -5407,8 +5792,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         mobileBtn.type = "button";
         mobileBtn.className = "if-dl-btn";
         mobileBtn.setAttribute("data-if-vo-mobile", "1");
-        mobileBtn.title = "Buscar mídia temporária sob demanda pela API móvel (quando oculta na web)";
-        mobileBtn.textContent = "API móvel";
+        mobileBtn.title = tr("Fetch temporary media on demand via mobile API (when hidden on web)", "Buscar mídia temporária sob demanda pela API móvel (quando oculta na web)");
+        mobileBtn.textContent = tr("Mobile API", "API móvel");
         mobileBtn.addEventListener("click", function (ev) {{
           ev.preventDefault();
           ev.stopPropagation();
@@ -5708,13 +6093,16 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     btn.type = "button";
     btn.className = "if-inline-btn";
     btn.setAttribute("data-if-translate-btn", context);
-    setButtonIconLabel(btn, "translate", "Traduzir");
+    setButtonIconLabel(btn, "translate", tr("Translate", "Traduzir"));
     btn.addEventListener("click", function () {{
       const text = textEl.textContent.trim();
       if (!text) return;
       const reqId = "tr_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
       pendingTranslations.set(reqId, container);
-      setButtonIconLabel(btn, "translate", "Traduzindo...");
+      // Fallback cleanup so a dropped translation result can never pin the
+      // message DOM subtree forever.
+      setTimeout(function () {{ pendingTranslations.delete(reqId); }}, 30000);
+      setButtonIconLabel(btn, "translate", tr("Translating...", "Traduzindo..."));
       bridge.send({{
         type: "translate_request",
         request_id: reqId,
@@ -5732,14 +6120,14 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     pendingTranslations.delete(res.request_id);
     if (!container) return;
     const btn = container.querySelector("[data-if-translate-btn]");
-    if (btn) setButtonIconLabel(btn, "translate", "Traduzir");
+    if (btn) setButtonIconLabel(btn, "translate", tr("Translate", "Traduzir"));
     let box = container.querySelector(".if-translation-box");
     if (!box) {{
       box = document.createElement("div");
       box.className = "if-translation-box";
       container.appendChild(box);
     }}
-    box.textContent = res.error ? ("Erro na tradução: " + res.error) : res.translated_text;
+    box.textContent = res.error ? (tr("Translation error: ", "Erro na tradução: ") + res.error) : res.translated_text;
   }});
 
   function enhanceTextAndCommunication() {{
@@ -5753,7 +6141,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         btn.type = "button";
         btn.className = "if-inline-btn";
         btn.setAttribute("data-if-copy-caption", "1");
-        setButtonIconLabel(btn, "copy", "Copiar legenda");
+        setButtonIconLabel(btn, "copy", tr("Copy caption", "Copiar legenda"));
         btn.addEventListener("click", function () {{
           copyToClipboard("caption", capEl.textContent);
         }});
@@ -5776,7 +6164,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         btn.type = "button";
         btn.className = "if-inline-btn";
         btn.setAttribute("data-if-copy-comment", "1");
-        setButtonIconLabel(btn, "copy", "Copiar");
+        setButtonIconLabel(btn, "copy", tr("Copy", "Copiar"));
         btn.addEventListener("click", function () {{
           copyToClipboard("comment", textNode.textContent);
         }});
@@ -5893,9 +6281,12 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
   function findNativeInstagramSidebar() {{
     if (IS_DEMO_SANDBOX) return null;
-    if (cachedNativeSidebar && document.contains(cachedNativeSidebar)) {{
+    if (cachedNativeSidebar && document.contains(cachedNativeSidebar) &&
+        cachedNativeSidebar.querySelector('a[href*="/direct/inbox"]') &&
+        cachedNativeSidebar.querySelector('a[href*="/reels"], a[href="/"]')) {{
       return cachedNativeSidebar;
     }}
+    cachedNativeSidebar = null;
     const directLink = document.querySelector('a[href*="/direct/inbox"]');
     const reelsLink = document.querySelector('a[href*="/reels"]');
     const homeLink = document.querySelector('a[href="/"]');
@@ -5959,7 +6350,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
   }}
 
   function findSidebarNavButton(kind) {{
-    const scope = findNativeInstagramSidebar() || document;
+    const sidebar = findNativeInstagramSidebar();
+    // A feed/DM link is not evidence of the signed-in viewer.
+    if (kind === "profile" && !sidebar) return null;
+    const scope = sidebar || document;
     if (kind === "search") {{
       const svg = scope.querySelector('svg[aria-label*="Pesquis"], svg[aria-label*="Search"]');
       if (svg) return svg.closest('a, button, div[role="button"]');
@@ -5990,6 +6384,8 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     }}
     if (kind === "profile") {{
       const links = scope.querySelectorAll('a[href^="/"]');
+      const candidates = [];
+      const labeled = [];
       for (let i = 0; i < links.length; i++) {{
         const a = links[i];
         const href = (a.getAttribute("href") || "").split("?")[0];
@@ -5997,9 +6393,13 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         if (!m) continue;
         const uname = m[1];
         if (IG_RESERVED_PATHS.has(uname.toLowerCase())) continue;
-        if (a.querySelector("img")) return a;
+        const label = [a.getAttribute("aria-label"), a.getAttribute("title"), a.textContent]
+          .some(function (text) {{ return /^(?:profile|perfil)$/i.test((text || "").trim()); }});
+        if (label) labeled.push(a);
+        if (a.querySelector("img")) candidates.push(a);
       }}
-      return null;
+      if (labeled.length) return labeled.length === 1 ? labeled[0] : null;
+      return candidates.length === 1 ? candidates[0] : null;
     }}
     return null;
   }}
@@ -6122,7 +6522,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
     if (location.pathname === "/" || location.pathname === "") {{
       window.scrollTo({{ top: 0, behavior: "smooth" }});
       if (!clickFirstFeedStory()) {{
-        showToast("Nenhum Story disponível no topo do Feed.");
+        showToast(tr("No Stories available at the top of the Feed.", "Nenhum Story disponível no topo do Feed."));
       }}
       return;
     }}
@@ -6424,7 +6824,7 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
       request_id: reqId,
       query: rawQuery,
       profiles: [],
-      error: "Não foi possível consultar perfis no Instagram."
+      error: tr("Could not search Instagram profiles.", "Não foi possível consultar perfis no Instagram.")
     }});
   }}
 
@@ -6559,8 +6959,10 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         followers_count: null,
         posts_count: null,
         auth_error: parsed.authRequired
-          ? "Sessão não autenticada no Instagram."
-          : (parsed.status === 429 ? "Limite temporário do Instagram (HTTP 429)." : ("HTTP " + (parsed.status || 0)))
+          ? tr("Instagram session not authenticated.", "Sessão não autenticada no Instagram.")
+          : (parsed.status === 429
+            ? tr("Instagram temporary rate limit (HTTP 429).", "Limite temporário do Instagram (HTTP 429).")
+            : "HTTP " + (parsed.status || 0))
       }});
     }} catch (err) {{
       bridge.send({{
@@ -6575,7 +6977,9 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
         full_name: null,
         followers_count: null,
         posts_count: null,
-        auth_error: (err && err.message) ? String(err.message) : "Erro de rede na consulta autenticada."
+        auth_error: (err && err.message)
+          ? String(err.message)
+          : tr("Network error in the authenticated lookup.", "Erro de rede na consulta autenticada.")
       }});
     }}
   }}
@@ -6626,15 +7030,15 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
   bridge.onChatUnlocked(function () {{
     enhanceDirectInbox();
-    showToast("Conversa desbloqueada");
+    showToast(tr("Chat unlocked", "Conversa desbloqueada"));
   }});
 
   bridge.onDownloadStatus(function (st) {{
     if (!st) return;
     if (st.status === "completed") {{
-      showToast("Download concluído!");
+      showToast(tr("Download complete!", "Download concluído!"));
     }} else if (st.status === "error") {{
-      showToast("Erro no download: " + (st.error || ""));
+      showToast(tr("Download error: ", "Erro no download: ") + (st.error || ""));
     }}
   }});
 
@@ -6763,6 +7167,9 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
             const rec = lastAntiDeleteRecord;
             const mid = String(rec.message_id || "");
             if (mid && !inPlacePreservedIds.has(mid)) {{
+              if (inPlacePreservedIds.size > 1000) {{
+                inPlacePreservedIds.clear();
+              }}
               inPlacePreservedIds.add(mid);
               const preservedEl = buildPreservedBubbleElement(rec);
               try {{
@@ -6800,11 +7207,11 @@ pub fn build_js_end(config: &AppConfig, session_nonce: &str) -> String {
 
   if (document.body) {{
     runPass();
-    observer.observe(document.body, {{ childList: true, subtree: true, characterData: true }});
+    observer.observe(document.body, {{ childList: true, subtree: true }});
   }} else {{
     document.addEventListener("DOMContentLoaded", function () {{
       runPass();
-      observer.observe(document.body, {{ childList: true, subtree: true, characterData: true }});
+      observer.observe(document.body, {{ childList: true, subtree: true }});
     }});
   }}
 }})();

@@ -7,6 +7,8 @@
 //! stop-on-hide/switch and external player fallback, loading state, withheld
 //! state with explicit on-demand mobile API fallback, and clear error notices.
 
+use crate::core::config::Language;
+use crate::core::i18n::tr;
 use crate::ipc::UiAction;
 use chrono::{DateTime, Local, Utc};
 use gdk4::MemoryFormat;
@@ -85,10 +87,11 @@ pub struct ViewOnceViewer {
     on_mobile_fallback: MobileFallbackCallback,
     action_tx: async_channel::Sender<UiAction>,
     request_gen: Rc<Cell<u64>>,
+    lang: Language,
 }
 
 impl ViewOnceViewer {
-    pub fn build(action_tx: async_channel::Sender<UiAction>) -> Self {
+    pub fn build(action_tx: async_channel::Sender<UiAction>, lang: Language) -> Self {
         let backdrop = GtkBox::new(Orientation::Vertical, 0);
         backdrop.add_css_class("if-modal-backdrop");
         backdrop.add_css_class("if-vo-backdrop");
@@ -121,13 +124,13 @@ impl ViewOnceViewer {
         meta_box.set_halign(Align::Start);
         meta_box.set_valign(Align::Center);
 
-        let sender_label = Label::new(Some("Visualização Única"));
+        let sender_label = Label::new(Some(tr(lang, "Visualização Única", "View Once")));
         sender_label.add_css_class("if-drawer-title");
         sender_label.set_halign(Align::Start);
         sender_label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         meta_box.append(&sender_label);
 
-        let media_badge = Label::new(Some("View Once"));
+        let media_badge = Label::new(Some(tr(lang, "View Once", "View Once")));
         media_badge.add_css_class("if-pill-accent");
         media_badge.set_visible(false);
         meta_box.append(&media_badge);
@@ -144,19 +147,23 @@ impl ViewOnceViewer {
 
         header.append(&meta_box);
 
-        let open_folder_btn = Button::with_label("Abrir pasta");
+        let open_folder_btn = Button::with_label(tr(lang, "Abrir pasta", "Open folder"));
         open_folder_btn.add_css_class("if-secondary-btn");
         open_folder_btn.set_visible(false);
         header.append(&open_folder_btn);
 
-        let open_external_btn = Button::with_label("Abrir externo");
+        let open_external_btn = Button::with_label(tr(lang, "Abrir externo", "Open externally"));
         open_external_btn.add_css_class("if-secondary-btn");
         open_external_btn.set_visible(false);
         header.append(&open_external_btn);
 
-        let close_btn = Button::with_label("Fechar");
+        let close_btn = Button::with_label(tr(lang, "Fechar", "Close"));
         close_btn.add_css_class("if-secondary-btn");
-        close_btn.set_tooltip_text(Some("Fechar visualizador (Esc)"));
+        close_btn.set_tooltip_text(Some(tr(
+            lang,
+            "Fechar visualizador (Esc)",
+            "Close viewer (Esc)",
+        )));
         header.append(&close_btn);
 
         card.append(&header);
@@ -176,7 +183,11 @@ impl ViewOnceViewer {
         loading_box.set_vexpand(true);
         let spinner = Spinner::new();
         spinner.set_size_request(36, 36);
-        let loading_label = Label::new(Some("Carregando mídia temporária..."));
+        let loading_label = Label::new(Some(tr(
+            lang,
+            "Carregando mídia temporária...",
+            "Loading temporary media...",
+        )));
         loading_label.add_css_class("if-section-title");
         loading_label.set_wrap(true);
         loading_label.set_justify(gtk4::Justification::Center);
@@ -215,16 +226,22 @@ impl ViewOnceViewer {
         video_error_banner.set_valign(Align::Center);
         video_error_banner.set_visible(false);
 
-        let video_error_label = Label::new(Some(
+        let video_error_label = Label::new(Some(tr(
+            lang,
             "Não foi possível reproduzir este vídeo internamente. Abra no player do sistema.",
-        ));
+            "Could not play this video internally. Open it in the system player.",
+        )));
         video_error_label.add_css_class("if-error-label");
         video_error_label.set_wrap(true);
         video_error_label.set_hexpand(true);
         video_error_label.set_halign(Align::Start);
         video_error_banner.append(&video_error_label);
 
-        let video_ext_btn = Button::with_label("Abrir no player do sistema");
+        let video_ext_btn = Button::with_label(tr(
+            lang,
+            "Abrir no player do sistema",
+            "Open in system player",
+        ));
         video_ext_btn.add_css_class("if-primary-btn");
         video_error_banner.append(&video_ext_btn);
 
@@ -240,7 +257,11 @@ impl ViewOnceViewer {
         empty_box.set_margin_start(32);
         empty_box.set_margin_end(32);
 
-        let empty_title = Label::new(Some("Mídia indisponível na sessão web"));
+        let empty_title = Label::new(Some(tr(
+            lang,
+            "Mídia indisponível na sessão web",
+            "Media unavailable in the web session",
+        )));
         empty_title.add_css_class("if-drawer-title");
         empty_title.set_wrap(true);
         empty_title.set_justify(gtk4::Justification::Center);
@@ -253,10 +274,14 @@ impl ViewOnceViewer {
 
         let empty_actions = GtkBox::new(Orientation::Horizontal, 8);
         empty_actions.set_halign(Align::Center);
-        let empty_mobile_btn = Button::with_label("Buscar via API móvel");
+        let empty_mobile_btn = Button::with_label(tr(
+            lang,
+            "Buscar via API móvel",
+            "Fetch via mobile API",
+        ));
         empty_mobile_btn.add_css_class("if-primary-btn");
         empty_mobile_btn.set_visible(false);
-        let empty_close_btn = Button::with_label("Fechar");
+        let empty_close_btn = Button::with_label(tr(lang, "Fechar", "Close"));
         empty_close_btn.add_css_class("if-secondary-btn");
         empty_actions.append(&empty_mobile_btn);
         empty_actions.append(&empty_close_btn);
@@ -275,7 +300,11 @@ impl ViewOnceViewer {
         error_box.set_margin_start(32);
         error_box.set_margin_end(32);
 
-        let error_title = Label::new(Some("Não foi possível abrir esta mídia"));
+        let error_title = Label::new(Some(tr(
+            lang,
+            "Não foi possível abrir esta mídia",
+            "Could not open this media",
+        )));
         error_title.add_css_class("if-error-label");
         error_title.set_wrap(true);
         error_title.set_justify(gtk4::Justification::Center);
@@ -288,10 +317,14 @@ impl ViewOnceViewer {
 
         let error_actions = GtkBox::new(Orientation::Horizontal, 8);
         error_actions.set_halign(Align::Center);
-        let error_mobile_btn = Button::with_label("Buscar via API móvel");
+        let error_mobile_btn = Button::with_label(tr(
+            lang,
+            "Buscar via API móvel",
+            "Fetch via mobile API",
+        ));
         error_mobile_btn.add_css_class("if-primary-btn");
         error_mobile_btn.set_visible(false);
-        let error_close_btn = Button::with_label("Fechar");
+        let error_close_btn = Button::with_label(tr(lang, "Fechar", "Close"));
         error_close_btn.add_css_class("if-secondary-btn");
         error_actions.append(&error_mobile_btn);
         error_actions.append(&error_close_btn);
@@ -308,7 +341,7 @@ impl ViewOnceViewer {
         footer_bar.set_valign(Align::Center);
         footer_bar.set_visible(false);
 
-        let prev_btn = Button::with_label("← Anterior");
+        let prev_btn = Button::with_label(tr(lang, "← Anterior", "← Previous"));
         prev_btn.add_css_class("if-secondary-btn");
         footer_bar.append(&prev_btn);
 
@@ -316,7 +349,7 @@ impl ViewOnceViewer {
         counter_label.add_css_class("if-muted-label");
         footer_bar.append(&counter_label);
 
-        let next_btn = Button::with_label("Próxima →");
+        let next_btn = Button::with_label(tr(lang, "Próxima →", "Next →"));
         next_btn.add_css_class("if-secondary-btn");
         footer_bar.append(&next_btn);
 
@@ -324,16 +357,22 @@ impl ViewOnceViewer {
         spacer.set_hexpand(true);
         footer_bar.append(&spacer);
 
-        let loop_toggle = ToggleButton::with_label("Repetir vídeo");
+        let loop_toggle = ToggleButton::with_label(tr(lang, "Repetir vídeo", "Loop video"));
         loop_toggle.add_css_class("if-secondary-btn");
         loop_toggle.set_visible(false);
         footer_bar.append(&loop_toggle);
 
-        let footer_mobile_btn = Button::with_label("Buscar via API móvel");
-        footer_mobile_btn.add_css_class("if-secondary-btn");
-        footer_mobile_btn.set_tooltip_text(Some(
-            "Buscar mídias temporárias ainda não visualizadas via API móvel (sob demanda)",
+        let footer_mobile_btn = Button::with_label(tr(
+            lang,
+            "Buscar via API móvel",
+            "Fetch via mobile API",
         ));
+        footer_mobile_btn.add_css_class("if-secondary-btn");
+        footer_mobile_btn.set_tooltip_text(Some(tr(
+            lang,
+            "Buscar mídias temporárias ainda não visualizadas via API móvel (sob demanda)",
+            "Fetch view-once media not yet seen through the mobile API (on demand)",
+        )));
         footer_mobile_btn.set_visible(false);
         footer_bar.append(&footer_mobile_btn);
 
@@ -375,6 +414,7 @@ impl ViewOnceViewer {
             on_mobile_fallback: Rc::new(RefCell::new(None)),
             action_tx,
             request_gen: Rc::new(Cell::new(0)),
+            lang,
         };
 
         // Close buttons
@@ -529,7 +569,8 @@ impl ViewOnceViewer {
         self.current_index.set(0);
         *self.mobile_ctx.borrow_mut() = None;
 
-        self.sender_label.set_text("Visualização Única");
+        self.sender_label
+            .set_text(tr(self.lang, "Visualização Única", "View Once"));
         self.media_badge.set_visible(false);
         self.mode_badge.set_visible(false);
         self.time_label.set_visible(false);
@@ -555,8 +596,16 @@ impl ViewOnceViewer {
     ) {
         if items.is_empty() {
             self.show_withheld(
-                "Nenhuma mídia temporária encontrada",
-                "Nenhuma mídia de visualização única disponível para esta conversa.",
+                tr(
+                    self.lang,
+                    "Nenhuma mídia temporária encontrada",
+                    "No temporary media found",
+                ),
+                tr(
+                    self.lang,
+                    "Nenhuma mídia de visualização única disponível para esta conversa.",
+                    "No view-once media available for this conversation.",
+                ),
                 fallback_ctx,
             );
             return;
@@ -589,7 +638,8 @@ impl ViewOnceViewer {
         let has_mobile = fallback_ctx.is_some();
         *self.mobile_ctx.borrow_mut() = fallback_ctx;
 
-        self.sender_label.set_text("Visualização Única");
+        self.sender_label
+            .set_text(tr(self.lang, "Visualização Única", "View Once"));
         self.media_badge.set_visible(false);
         self.mode_badge.set_visible(false);
         self.time_label.set_visible(false);
@@ -622,7 +672,8 @@ impl ViewOnceViewer {
         let has_mobile = fallback_ctx.is_some();
         *self.mobile_ctx.borrow_mut() = fallback_ctx;
 
-        self.sender_label.set_text("Visualização Única");
+        self.sender_label
+            .set_text(tr(self.lang, "Visualização Única", "View Once"));
         self.media_badge.set_visible(false);
         self.mode_badge.set_visible(false);
         self.time_label.set_visible(false);
@@ -702,21 +753,22 @@ impl ViewOnceViewer {
 
         let is_video = item.is_video();
         self.sender_label
-            .set_text(&format_sender_handle(&item.sender));
+            .set_text(&format_sender_handle(self.lang, &item.sender));
 
         self.media_badge.set_text(if is_video {
-            "View Once · Vídeo"
+            tr(self.lang, "View Once · Vídeo", "View Once · Video")
         } else {
-            "View Once · Foto"
+            tr(self.lang, "View Once · Foto", "View Once · Photo")
         });
         self.media_badge.set_visible(true);
 
-        let mode_label = format_view_mode_badge(&item.view_mode);
+        let mode_label = format_view_mode_badge(self.lang, &item.view_mode);
         self.mode_badge.set_text(mode_label);
         self.mode_badge.set_visible(true);
 
         if item.captured_at > 0 {
-            self.time_label.set_text(&format_timestamp(item.captured_at));
+            self.time_label
+                .set_text(&format_timestamp(self.lang, item.captured_at));
             self.time_label.set_visible(true);
         } else {
             self.time_label.set_visible(false);
@@ -742,10 +794,18 @@ impl ViewOnceViewer {
             .set_visible(multi || is_video || has_mobile);
 
         if !exists {
-            self.error_title
-                .set_text("Arquivo local não encontrado no Cofre");
+            self.error_title.set_text(tr(
+                self.lang,
+                "Arquivo local não encontrado no Cofre",
+                "Local file not found in the Vault",
+            ));
             self.error_message.set_text(&format!(
-                "O arquivo {} foi removido ou movido do disco.",
+                "{} {}",
+                tr(
+                    self.lang,
+                    "O arquivo foi removido ou movido do disco:",
+                    "The file was removed or moved from disk:",
+                ),
                 item.local_path.display()
             ));
             self.error_mobile_btn.set_visible(has_mobile);
@@ -765,6 +825,7 @@ impl ViewOnceViewer {
             let banner = self.video_error_banner.clone();
             let err_lbl = self.video_error_label.clone();
             let active_ref = self.active_media_file.clone();
+            let lang = self.lang;
             media_file.connect_error_notify(move |mf| {
                 let is_current = active_ref.borrow().as_ref().is_some_and(|cur| cur == mf);
                 if !is_current {
@@ -772,7 +833,12 @@ impl ViewOnceViewer {
                 }
                 if let Some(err) = mf.error() {
                     err_lbl.set_text(&format!(
-                        "Falha na reprodução interna ({err}). Use o player do sistema."
+                        "{} ({err})",
+                        tr(
+                            lang,
+                            "Falha na reprodução interna. Use o player do sistema.",
+                            "Internal playback failed. Use the system player.",
+                        )
                     ));
                     banner.set_visible(true);
                 }
@@ -782,7 +848,12 @@ impl ViewOnceViewer {
 
             if let Some(err) = media_file.error() {
                 self.video_error_label.set_text(&format!(
-                    "Falha na reprodução interna ({err}). Use o player do sistema."
+                    "{} ({err})",
+                    tr(
+                        self.lang,
+                        "Falha na reprodução interna. Use o player do sistema.",
+                        "Internal playback failed. Use the system player.",
+                    )
                 ));
                 self.video_error_banner.set_visible(true);
             } else {
@@ -792,15 +863,25 @@ impl ViewOnceViewer {
 
             self.body_stack.set_visible_child_name("video");
         } else {
-            match load_image_texture(&item.local_path) {
+            let lang = self.lang;
+            match load_image_texture(&item.local_path, lang) {
                 Ok(tex) => {
                     self.picture.set_paintable(Some(&tex));
                     self.body_stack.set_visible_child_name("image");
                 }
                 Err(err) => {
-                    self.error_title.set_text("Falha ao decodificar imagem");
+                    self.error_title.set_text(tr(
+                        self.lang,
+                        "Falha ao decodificar imagem",
+                        "Failed to decode image",
+                    ));
                     self.error_message.set_text(&format!(
-                        "Não foi possível exibir a imagem internamente ({err}). Use \"Abrir externo\"."
+                        "{} ({err})",
+                        tr(
+                            self.lang,
+                            "Não foi possível exibir a imagem internamente. Use \"Abrir externo\".",
+                            "Could not display the image internally. Use \"Open externally\".",
+                        )
                     ));
                     self.error_mobile_btn.set_visible(false);
                     self.body_stack.set_visible_child_name("error");
@@ -811,7 +892,7 @@ impl ViewOnceViewer {
 }
 
 /// Loads an image file into a `gdk4::Texture` with `image` crate and `resvg` fallbacks.
-fn load_image_texture(path: &Path) -> Result<gdk4::Texture, String> {
+fn load_image_texture(path: &Path, lang: Language) -> Result<gdk4::Texture, String> {
     let gfile = gio::File::for_path(path);
     if let Ok(tex) = gdk4::Texture::from_file(&gfile) {
         return Ok(tex);
@@ -842,16 +923,25 @@ fn load_image_texture(path: &Path) -> Result<gdk4::Texture, String> {
     if let Ok(raw) = std::fs::read(path)
         && is_likely_svg(path, &raw)
     {
-        return render_svg_texture(&raw);
+        return render_svg_texture(&raw, lang);
     }
 
-    Err("formato de imagem não suportado".to_owned())
+    Err(tr(
+        lang,
+        "formato de imagem não suportado",
+        "unsupported image format",
+    )
+    .to_owned())
 }
 
-fn render_svg_texture(raw: &[u8]) -> Result<gdk4::Texture, String> {
+fn render_svg_texture(raw: &[u8], lang: Language) -> Result<gdk4::Texture, String> {
     let opts = resvg::usvg::Options::default();
-    let tree =
-        resvg::usvg::Tree::from_data(raw, &opts).map_err(|e| format!("SVG inválido: {e}"))?;
+    let tree = resvg::usvg::Tree::from_data(raw, &opts).map_err(|e| {
+        format!(
+            "{} {e}",
+            tr(lang, "SVG inválido:", "Invalid SVG:")
+        )
+    })?;
     let src = tree.size();
     let max_dim = 1080.0_f32;
     let scale = if src.width().max(src.height()) > max_dim {
@@ -899,10 +989,10 @@ pub fn is_video_media(media_type: &str, path: &Path) -> bool {
         })
 }
 
-pub fn format_sender_handle(sender: &str) -> String {
+pub fn format_sender_handle(lang: Language, sender: &str) -> String {
     let trimmed = sender.trim();
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("unknown") {
-        "Visualização Única".to_owned()
+        tr(lang, "Visualização Única", "View Once").to_owned()
     } else if trimmed.starts_with('@') || trimmed.chars().all(|c| c.is_ascii_digit()) {
         trimmed.to_owned()
     } else {
@@ -910,11 +1000,11 @@ pub fn format_sender_handle(sender: &str) -> String {
     }
 }
 
-pub fn format_view_mode_badge(view_mode: &str) -> &'static str {
+pub fn format_view_mode_badge(lang: Language, view_mode: &str) -> &'static str {
     match view_mode.trim().to_ascii_lowercase().as_str() {
-        "replayable" | "1" => "Permitir replay",
-        "permanent" | "keep_in_chat" | "2" => "Manter no chat",
-        _ => "Ver uma vez",
+        "replayable" | "1" => tr(lang, "Permitir replay", "Allow replay"),
+        "permanent" | "keep_in_chat" | "2" => tr(lang, "Manter no chat", "Keep in chat"),
+        _ => tr(lang, "Ver uma vez", "View once"),
     }
 }
 
@@ -931,10 +1021,10 @@ fn is_likely_svg(path: &Path, raw: &[u8]) -> bool {
         .is_ok_and(|s| s.contains("<svg") || s.contains("<SVG"))
 }
 
-fn format_timestamp(unix_secs: i64) -> String {
+fn format_timestamp(lang: Language, unix_secs: i64) -> String {
     DateTime::<Utc>::from_timestamp(unix_secs, 0)
         .map(|dt| dt.with_timezone(&Local).format("%d/%m %H:%M").to_string())
-        .unwrap_or_else(|| "agora".to_owned())
+        .unwrap_or_else(|| tr(lang, "agora", "now").to_owned())
 }
 
 #[cfg(test)]
@@ -948,14 +1038,33 @@ mod tests {
         assert!(is_video_media("view_once", Path::new("/tmp/clip.mp4")));
         assert!(!is_video_media("view_once", Path::new("/tmp/photo.jpg")));
 
-        assert_eq!(format_sender_handle("ana.foto"), "@ana.foto");
-        assert_eq!(format_sender_handle("@ana.foto"), "@ana.foto");
-        assert_eq!(format_sender_handle("123456789"), "123456789");
-        assert_eq!(format_sender_handle(""), "Visualização Única");
+        assert_eq!(format_sender_handle(Language::PtBr, "ana.foto"), "@ana.foto");
+        assert_eq!(format_sender_handle(Language::PtBr, "@ana.foto"), "@ana.foto");
+        assert_eq!(format_sender_handle(Language::PtBr, "123456789"), "123456789");
+        assert_eq!(
+            format_sender_handle(Language::PtBr, ""),
+            "Visualização Única"
+        );
+        assert_eq!(format_sender_handle(Language::En, ""), "View Once");
 
-        assert_eq!(format_view_mode_badge("once"), "Ver uma vez");
-        assert_eq!(format_view_mode_badge("replayable"), "Permitir replay");
-        assert_eq!(format_view_mode_badge("permanent"), "Manter no chat");
+        assert_eq!(format_view_mode_badge(Language::PtBr, "once"), "Ver uma vez");
+        assert_eq!(
+            format_view_mode_badge(Language::PtBr, "replayable"),
+            "Permitir replay"
+        );
+        assert_eq!(
+            format_view_mode_badge(Language::PtBr, "permanent"),
+            "Manter no chat"
+        );
+        assert_eq!(format_view_mode_badge(Language::En, "once"), "View once");
+        assert_eq!(
+            format_view_mode_badge(Language::En, "replayable"),
+            "Allow replay"
+        );
+        assert_eq!(
+            format_view_mode_badge(Language::En, "permanent"),
+            "Keep in chat"
+        );
     }
 
     #[test]

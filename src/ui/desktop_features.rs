@@ -158,11 +158,19 @@ pub fn profile_url(username: &str) -> Option<String> {
     .then(|| format!("https://www.instagram.com/{username}/"))
 }
 
-pub fn read_followers_file(path: &std::path::Path, following: bool) -> anyhow::Result<Vec<String>> {
-    read_followers(std::fs::File::open(path)?, following)
+pub fn read_followers_file(
+    path: &std::path::Path,
+    following: bool,
+    lang: crate::core::config::Language,
+) -> anyhow::Result<Vec<String>> {
+    read_followers(std::fs::File::open(path)?, following, lang)
 }
 
-fn read_followers(reader: impl std::io::Read, following: bool) -> anyhow::Result<Vec<String>> {
+fn read_followers(
+    reader: impl std::io::Read,
+    following: bool,
+    lang: crate::core::config::Language,
+) -> anyhow::Result<Vec<String>> {
     use std::io::Read;
     const LIMIT: usize = 16 * 1024 * 1024;
     let mut bytes = Vec::new();
@@ -275,8 +283,12 @@ mod tests {
             r#"{"relationships_following":[{"title":"example.user","string_list_data":[]}]}"#,
         )
         .unwrap();
-        assert_eq!(read_followers_file(&file, true).unwrap(), ["example.user"]);
-        assert!(read_followers_file(&file, false).is_err());
+        let lang = crate::core::config::Language::default();
+        assert_eq!(
+            read_followers_file(&file, true, lang).unwrap(),
+            ["example.user"]
+        );
+        assert!(read_followers_file(&file, false, lang).is_err());
         assert!(profile_url("../direct/inbox").is_none());
         assert!(is_story_route(
             "https://www.instagram.com/stories/visible/42/"

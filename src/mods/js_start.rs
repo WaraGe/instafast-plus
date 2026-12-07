@@ -60,6 +60,8 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
     antiDeleteListeners: new Set(),
     syncFollowersListeners: new Set(),
     cancelFollowersSyncListeners: new Set(),
+    syncTargetFollowersListeners: new Set(),
+    cancelTargetFollowersSyncListeners: new Set(),
     unfollowUsersListeners: new Set(),
     pauseAutoUnfollowListeners: new Set(),
     resumeAutoUnfollowListeners: new Set(),
@@ -586,9 +588,14 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
                 if (!byId.has(mid)) byId.set(mid, it);
               }}
             }}
-            state.antiDeleteItems = Array.from(byId.values()).sort(function (a, b) {{
+            let hydratedItems = Array.from(byId.values()).sort(function (a, b) {{
               return (Number(a.deleted_at) || 0) - (Number(b.deleted_at) || 0);
             }});
+            // Keep only the newest 400 (sorted ascending by deleted_at).
+            if (hydratedItems.length > 400) {{
+              hydratedItems = hydratedItems.slice(-400);
+            }}
+            state.antiDeleteItems = hydratedItems;
             notify(state.antiDeleteListeners, state.antiDeleteItems);
           }}
           break;
@@ -597,6 +604,12 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
           break;
         case "cancel_followers_sync":
           notify(state.cancelFollowersSyncListeners, {{ ts: Date.now() }});
+          break;
+        case "sync_target_followers":
+          notify(state.syncTargetFollowersListeners, cmd);
+          break;
+        case "cancel_target_followers_sync":
+          notify(state.cancelTargetFollowersSyncListeners, {{ ts: Date.now() }});
           break;
         case "unfollow_users":
           notify(state.unfollowUsersListeners, cmd);
@@ -629,6 +642,9 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
               if (!isGenericThreadPlaceholder(aliasArr[i])) {{
                 state.viewOnceStatusByThread.set(aliasArr[i], cmd);
               }}
+            }}
+            while (state.viewOnceStatusByThread.size > 100) {{
+              state.viewOnceStatusByThread.delete(state.viewOnceStatusByThread.keys().next().value);
             }}
             notify(state.viewOnceStatusListeners, cmd);
           }}
@@ -974,6 +990,10 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
     if (!cfg().anti_delete) return;
     const mid = String(messageId || ("msg_" + Date.now()));
     if (state.capturedDeletes.has(mid)) return;
+    // Cap the dedupe Set: it only ever grew before.
+    if (state.capturedDeletes.size > 4000) {{
+      state.capturedDeletes = new Set(Array.from(state.capturedDeletes).slice(-2000));
+    }}
     state.capturedDeletes.add(mid);
     const cached = state.messageCache.get(mid) || {{}};
     const urlTid = currentUrlThreadId();
@@ -1045,6 +1065,11 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
       deleted_at: Math.floor(Date.now() / 1000)
     }};
     state.antiDeleteItems.push(record);
+    // Hard cap: this array only ever grew before, and getAntiDeleteForThread()
+    // filters it on every UI pass. Persistence lives in the Rust vault.
+    if (state.antiDeleteItems.length > 400) {{
+      state.antiDeleteItems.splice(0, state.antiDeleteItems.length - 400);
+    }}
     sendToRust(record);
     notify(state.antiDeleteListeners, state.antiDeleteItems);
   }}
@@ -2430,6 +2455,9 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
       return {{ ok: false, reason: "cooldown" }};
     }}
     state.relayRefreshCooldown.set(targetFbid, now);
+    while (state.relayRefreshCooldown.size > 100) {{
+      state.relayRefreshCooldown.delete(state.relayRefreshCooldown.keys().next().value);
+    }}
 
     try {{
       const form = new URLSearchParams();
@@ -2684,6 +2712,7 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
               state.lastBlockedReadReq = reqEntry;
               const list = state.pendingReadRequests.get(tid) || [];
               list.push(reqEntry);
+              if (list.length > 3) list.shift();
               state.pendingReadRequests.set(tid, list);
             }}
             return syntheticOkResponse();
@@ -2702,6 +2731,7 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
           state.lastBlockedReadReq = reqEntry;
           const list = state.pendingReadRequests.get(tid) || [];
           list.push(reqEntry);
+          if (list.length > 3) list.shift();
           state.pendingReadRequests.set(tid, list);
         }}
         return Promise.resolve(syntheticOkResponse());
@@ -2805,6 +2835,7 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
           state.lastBlockedReadReq = reqEntry;
           const list = state.pendingReadRequests.get(tid) || [];
           list.push(reqEntry);
+          if (list.length > 3) list.shift();
           state.pendingReadRequests.set(tid, list);
         }}
         Object.defineProperty(this, "readyState", {{ value: 4, configurable: true }});
@@ -3151,6 +3182,8 @@ pub fn build_js_start(config: &AppConfig, session_nonce: &str) -> String {
       onAntiDelete: function (fn) {{ state.antiDeleteListeners.add(fn); }},
       onSyncFollowers: function (fn) {{ state.syncFollowersListeners.add(fn); }},
       onCancelFollowersSync: function (fn) {{ state.cancelFollowersSyncListeners.add(fn); }},
+      onSyncTargetFollowers: function (fn) {{ state.syncTargetFollowersListeners.add(fn); }},
+      onCancelTargetFollowersSync: function (fn) {{ state.cancelTargetFollowersSyncListeners.add(fn); }},
       onUnfollowUsers: function (fn) {{ state.unfollowUsersListeners.add(fn); }},
       onPauseAutoUnfollow: function (fn) {{ state.pauseAutoUnfollowListeners.add(fn); }},
       onResumeAutoUnfollow: function (fn) {{ state.resumeAutoUnfollowListeners.add(fn); }},

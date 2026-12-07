@@ -109,6 +109,15 @@ pub struct FollowersDrawer {
     block_check_box: GtkBox,
     block_check_title: Label,
     block_check_detail: Label,
+    #[allow(dead_code)]
+    target_entry: Entry,
+    target_sync_btn: Button,
+    target_cancel_btn: Button,
+    target_status_label: Label,
+    target_filter_dd: DropDown,
+    target_list: GtkBox,
+    target_events_list: GtkBox,
+    selected_target: Rc<RefCell<Option<String>>>,
     reported_counts: Rc<RefCell<(Option<u32>, Option<u32>)>>,
     runtime: Rc<RefCell<DrawerRuntimeState>>,
     config: Rc<RefCell<AppConfig>>,
@@ -189,11 +198,9 @@ impl FollowersDrawer {
         // Overview stats card
         let stats_card = GtkBox::new(Orientation::Vertical, 4);
         stats_card.add_css_class("if-card");
-        let stats_label = Label::new(Some(if lang == Language::En {
-            "Loading summary..."
-        } else {
-            "Carregando resumo..."
-        }));
+        let stats_label = Label::new(Some(
+            i18n::tr(lang, "Carregando resumo...", "Loading summary...")
+        ));
         stats_label.set_halign(Align::Start);
         stats_label.set_wrap(true);
         stats_card.append(&stats_label);
@@ -228,27 +235,22 @@ impl FollowersDrawer {
                     (c.active_account_id.clone(), c.language)
                 };
                 let text = match v.is_following_me(&acc, &raw) {
-                    Ok(true) => {
-                        if cur_lang == Language::En {
-                            format!("@{raw} follows you.")
-                        } else {
-                            format!("@{raw} segue você.")
-                        }
-                    }
-                    Ok(false) => {
-                        if cur_lang == Language::En {
-                            format!("@{raw} is not in your followers list.")
-                        } else {
-                            format!("@{raw} não está na sua lista de seguidores.")
-                        }
-                    }
-                    Err(err) => {
-                        if cur_lang == Language::En {
-                            format!("Lookup error: {err}")
-                        } else {
-                            format!("Erro ao consultar: {err}")
-                        }
-                    }
+                    Ok(true) => format!(
+                        "@{raw} {}",
+                        i18n::tr(cur_lang, "segue você.", "follows you.")
+                    ),
+                    Ok(false) => format!(
+                        "@{raw} {}",
+                        i18n::tr(
+                            cur_lang,
+                            "não está na sua lista de seguidores.",
+                            "is not in your followers list."
+                        )
+                    ),
+                    Err(err) => format!(
+                        "{}: {err}",
+                        i18n::tr(cur_lang, "Erro ao consultar", "Lookup error")
+                    ),
                 };
                 res_lbl.set_text(&text);
                 res_lbl.set_visible(true);
@@ -285,14 +287,26 @@ impl FollowersDrawer {
         block_check_entry.set_placeholder_text(Some(if lang == Language::En {
             "@username to check if blocked or deleted..."
         } else {
-            "@usuario para saber se bloqueou ou apagou..."
+            i18n::tr(
+                lang,
+                "@usuario para saber se bloqueou ou apagou...",
+                "@username to check if blocked or deleted..."
+            )
         }));
-        let block_check_btn = Button::with_label(if lang == Language::En {
-            "Check block"
-        } else {
-            "Verificar"
-        });
+        let block_check_btn = Button::with_label(
+            i18n::tr(lang, "Verificar", "Check block")
+        );
         block_check_btn.add_css_class("if-btn-primary");
+
+        let view_anon_btn = Button::with_label(
+            i18n::tr(lang, "Ver sem login", "View anonymously")
+        );
+        view_anon_btn.add_css_class("if-btn-secondary");
+        view_anon_btn.set_tooltip_text(Some(i18n::tr(
+            lang,
+            "Abre o perfil em sessão anônima (sem cookies) para visualizar perfis públicos mesmo se você foi bloqueado.",
+            "Opens the profile in an anonymous (zero-cookie) session so you can view public profiles even if you were blocked.",
+        )));
 
         let block_check_box = GtkBox::new(Orientation::Vertical, 3);
         block_check_box.set_visible(false);
@@ -327,8 +341,16 @@ impl FollowersDrawer {
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
                 if !valid {
-                    title_lbl.set_text("Nome de usuário inválido");
-                    detail_lbl.set_text("Digite apenas o @usuario (letras, números, ponto ou _).");
+                    title_lbl.set_text(i18n::tr(
+                        lang,
+                        "Nome de usuário inválido",
+                        "Invalid username",
+                    ));
+                    detail_lbl.set_text(i18n::tr(
+                        lang,
+                        "Digite apenas o @usuario (letras, números, ponto ou _).",
+                        "Enter only the @username (letters, numbers, dot, or _).",
+                    ));
                     res_box.set_visible(true);
                     return;
                 }
@@ -344,8 +366,40 @@ impl FollowersDrawer {
             block_check_entry.connect_activate(move |_| run());
         }
 
+        {
+            let entry = block_check_entry.clone();
+            let tx = action_tx.clone();
+            let title_lbl = block_check_title.clone();
+            let detail_lbl = block_check_detail.clone();
+            let res_box = block_check_box.clone();
+            view_anon_btn.connect_clicked(move |_| {
+                let raw = entry.text().trim().trim_start_matches('@').to_owned();
+                let valid = !raw.is_empty()
+                    && raw.len() <= 30
+                    && raw
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
+                if !valid {
+                    title_lbl.set_text(i18n::tr(
+                        lang,
+                        "Nome de usuário inválido",
+                        "Invalid username",
+                    ));
+                    detail_lbl.set_text(i18n::tr(
+                        lang,
+                        "Digite apenas o @usuario (letras, números, ponto ou _).",
+                        "Enter only the @username (letters, numbers, dot, or _).",
+                    ));
+                    res_box.set_visible(true);
+                    return;
+                }
+                let _ = tx.try_send(UiAction::ViewProfileAnonymously { username: raw });
+            });
+        }
+
         block_row.append(&block_check_entry);
         block_row.append(&block_check_btn);
+        block_row.append(&view_anon_btn);
         block_card.append(&block_hdr);
         block_card.append(&block_row);
         block_card.append(&block_check_box);
@@ -366,29 +420,50 @@ impl FollowersDrawer {
         tab_nonrec.add_css_class("if-tab-btn");
         tab_nonrec.set_hexpand(true);
 
+        let tab_target = Button::with_label(i18n::tr(lang, "Rastrear Perfil", "Track User"));
+        tab_target.add_css_class("if-tab-btn");
+        tab_target.set_hexpand(true);
+
         {
             let s = stack.clone();
             let b1 = tab_unfollows.clone();
             let b2 = tab_nonrec.clone();
+            let b3 = tab_target.clone();
             tab_unfollows.connect_clicked(move |_| {
                 s.set_visible_child_name("unfollows");
                 b1.add_css_class("active");
                 b2.remove_css_class("active");
+                b3.remove_css_class("active");
             });
         }
         {
             let s = stack.clone();
             let b1 = tab_unfollows.clone();
             let b2 = tab_nonrec.clone();
+            let b3 = tab_target.clone();
             tab_nonrec.connect_clicked(move |_| {
                 s.set_visible_child_name("nonrec");
                 b2.add_css_class("active");
                 b1.remove_css_class("active");
+                b3.remove_css_class("active");
+            });
+        }
+        {
+            let s = stack.clone();
+            let b1 = tab_unfollows.clone();
+            let b2 = tab_nonrec.clone();
+            let b3 = tab_target.clone();
+            tab_target.connect_clicked(move |_| {
+                s.set_visible_child_name("targets");
+                b3.add_css_class("active");
+                b1.remove_css_class("active");
+                b2.remove_css_class("active");
             });
         }
 
         tabs.append(&tab_unfollows);
         tabs.append(&tab_nonrec);
+        tabs.append(&tab_target);
         root.append(&tabs);
         root.append(&Separator::new(Orientation::Horizontal));
 
@@ -604,8 +679,96 @@ impl FollowersDrawer {
         nonrec_page.append(&log_card);
 
         stack.add_named(&nonrec_page, Some("nonrec"));
+        // Tab 3: Track Specific User (followers gained/lost + target unfollowed)
+        let target_page = GtkBox::new(Orientation::Vertical, 8);
+        target_page.set_vexpand(true);
+
+        let target_card = GtkBox::new(Orientation::Vertical, 6);
+        target_card.add_css_class("if-card");
+
+        let target_hdr = Label::new(Some(i18n::tr(
+            lang,
+            "Rastrear seguidores de um usuário",
+            "Track a specific user's followers",
+        )));
+        target_hdr.add_css_class("if-card-title");
+        target_hdr.set_halign(Align::Start);
+
+        let target_hint = Label::new(Some(i18n::tr(
+            lang,
+            "Funciona para perfis públicos ou privados que você segue. A 1ª sincronização salva a base; as próximas mostram quem parou/começou a seguir e quem o perfil deixou de seguir.",
+            "Works for public profiles or private accounts you follow. The 1st sync saves the baseline; later syncs show who unfollowed/followed them and who they unfollowed.",
+        )));
+        target_hint.add_css_class("if-muted-label");
+        target_hint.set_halign(Align::Start);
+        target_hint.set_wrap(true);
+
+        let target_row = GtkBox::new(Orientation::Horizontal, 6);
+        let target_entry = Entry::new();
+        target_entry.set_hexpand(true);
+        target_entry.set_placeholder_text(Some("@username"));
+
+        let target_sync_btn = Button::with_label(i18n::tr(
+            lang,
+            "Rastrear e Sincronizar",
+            "Track & Sync",
+        ));
+        target_sync_btn.add_css_class("if-btn-primary");
+
+        let target_cancel_btn = Button::with_label(i18n::tr(lang, "Cancelar", "Cancel"));
+        target_cancel_btn.set_visible(false);
+
+        target_row.append(&target_entry);
+        target_row.append(&target_sync_btn);
+        target_row.append(&target_cancel_btn);
+
+        let target_status_label = Label::new(None);
+        target_status_label.add_css_class("if-muted-label");
+        target_status_label.set_halign(Align::Start);
+        target_status_label.set_wrap(true);
+        target_status_label.set_visible(false);
+
+        let filter_row = GtkBox::new(Orientation::Horizontal, 6);
+        let filter_lbl = Label::new(Some(i18n::tr(lang, "Filtro:", "Filter:")));
+        filter_lbl.add_css_class("if-muted-label");
+        let target_filter_opts = [
+            i18n::tr(lang, "Todos os eventos", "All events"),
+            i18n::tr(lang, "Pararam de seguir", "Unfollowed them"),
+            i18n::tr(lang, "Começaram a seguir", "New followers"),
+            i18n::tr(lang, "Perfil deixou de seguir", "They unfollowed"),
+            i18n::tr(lang, "Perfil começou a seguir", "They followed"),
+        ];
+        let target_filter_dd = DropDown::from_strings(&target_filter_opts);
+        target_filter_dd.set_hexpand(true);
+        filter_row.append(&filter_lbl);
+        filter_row.append(&target_filter_dd);
+
+        target_card.append(&target_hdr);
+        target_card.append(&target_hint);
+        target_card.append(&target_row);
+        target_card.append(&target_status_label);
+        target_card.append(&filter_row);
+        target_page.append(&target_card);
+
+        let target_list = GtkBox::new(Orientation::Vertical, 6);
+        let target_events_list = GtkBox::new(Orientation::Vertical, 6);
+        let target_lists_box = GtkBox::new(Orientation::Vertical, 8);
+        target_lists_box.append(&target_list);
+        target_lists_box.append(&Separator::new(Orientation::Horizontal));
+        target_lists_box.append(&target_events_list);
+
+        let target_scroll = ScrolledWindow::builder()
+            .vexpand(true)
+            .hscrollbar_policy(PolicyType::Never)
+            .child(&target_lists_box)
+            .build();
+        target_page.append(&target_scroll);
+        stack.add_named(&target_page, Some("targets"));
+
         stack.set_visible_child_name("unfollows");
         root.append(&stack);
+
+        let selected_target: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
         let runtime = Rc::new(RefCell::new(DrawerRuntimeState {
             rendered_limit: NONREC_PAGE_SIZE,
@@ -644,6 +807,14 @@ impl FollowersDrawer {
             block_check_box,
             block_check_title,
             block_check_detail,
+            target_entry: target_entry.clone(),
+            target_sync_btn: target_sync_btn.clone(),
+            target_cancel_btn: target_cancel_btn.clone(),
+            target_status_label,
+            target_filter_dd: target_filter_dd.clone(),
+            target_list,
+            target_events_list,
+            selected_target,
             reported_counts: Rc::new(RefCell::new((None, None))),
             runtime: runtime.clone(),
             config,
@@ -739,6 +910,35 @@ impl FollowersDrawer {
             });
         }
 
+        // Wire Target Tracker sync & filter controls
+        {
+            let entry = target_entry.clone();
+            let tx = drawer.action_tx.clone();
+            let run_target_sync = move || {
+                let raw = entry.text().trim().trim_start_matches('@').to_owned();
+                if !raw.is_empty() {
+                    let _ = tx.try_send(UiAction::TriggerTargetFollowersSync {
+                        target_username: raw,
+                    });
+                }
+            };
+            let run_c = run_target_sync.clone();
+            target_sync_btn.connect_clicked(move |_| run_c());
+            target_entry.connect_activate(move |_| run_target_sync());
+        }
+        {
+            let tx = drawer.action_tx.clone();
+            target_cancel_btn.connect_clicked(move |_| {
+                let _ = tx.try_send(UiAction::CancelTargetFollowersSync);
+            });
+        }
+        {
+            let d = drawer.clone();
+            target_filter_dd.connect_selected_notify(move |_| {
+                d.refresh_targets();
+            });
+        }
+
         drawer.render_error_log();
         drawer.refresh();
         drawer
@@ -753,13 +953,19 @@ impl FollowersDrawer {
     }
 
     pub fn set_block_check_loading(&self, username: &str) {
+        let lang = self.config.borrow().language;
         self.block_check_btn.set_sensitive(false);
         self.block_check_title.remove_css_class("if-error-label");
         self.block_check_title.add_css_class("if-card-title");
-        self.block_check_title
-            .set_text(&format!("Verificando @{username}..."));
-        self.block_check_detail
-            .set_text("Comparando sua sessão autenticada com a consulta pública anônima.");
+        self.block_check_title.set_text(&format!(
+            "{} @{username}...",
+            i18n::tr(lang, "Verificando", "Checking")
+        ));
+        self.block_check_detail.set_text(i18n::tr(
+            lang,
+            "Comparando sua sessão autenticada com a consulta pública anônima.",
+            "Comparing your authenticated session with the anonymous public lookup.",
+        ));
         self.block_check_box.set_visible(true);
     }
 
@@ -787,6 +993,23 @@ impl FollowersDrawer {
         self.sync_btn.set_sensitive(!syncing);
         self.cancel_sync_btn.set_visible(syncing);
         self.cancel_sync_btn.set_sensitive(syncing);
+    }
+
+    pub fn set_target_sync_status(&self, msg: &str) {
+        let trimmed = msg.trim();
+        self.target_status_label.set_text(trimmed);
+        self.target_status_label.set_visible(!trimmed.is_empty());
+    }
+
+    pub fn set_target_syncing(&self, syncing: bool) {
+        self.target_sync_btn.set_sensitive(!syncing);
+        self.target_cancel_btn.set_visible(syncing);
+        self.target_cancel_btn.set_sensitive(syncing);
+    }
+
+    pub fn select_target(&self, username: Option<String>) {
+        *self.selected_target.borrow_mut() = username;
+        self.refresh_targets();
     }
 
     pub fn set_reported_counts(
@@ -1005,57 +1228,51 @@ impl FollowersDrawer {
 
         let followers_part = match rep_followers {
             Some(rep) if rep as usize != overview.followers_count => {
-                if lang == Language::En {
-                    format!(
-                        "Followers: {} active ({} on profile)",
-                        overview.followers_count, rep
-                    )
-                } else {
-                    format!(
-                        "Seguidores: {} ativos ({} no perfil)",
-                        overview.followers_count, rep
-                    )
-                }
+                format!(
+                    "{}: {} {} ({} {})",
+                    i18n::tr(lang, "Seguidores", "Followers"),
+                    overview.followers_count,
+                    i18n::tr(lang, "ativos", "active"),
+                    rep,
+                    i18n::tr(lang, "no perfil", "on profile")
+                )
             }
             _ => {
-                if lang == Language::En {
-                    format!("Followers: {}", overview.followers_count)
-                } else {
-                    format!("Seguidores: {}", overview.followers_count)
-                }
+                format!(
+                    "{}: {}",
+                    i18n::tr(lang, "Seguidores", "Followers"),
+                    overview.followers_count
+                )
             }
         };
         let following_part = match rep_following {
             Some(rep) if rep as usize != overview.following_count => {
-                if lang == Language::En {
-                    format!(
-                        "Following: {} ({} on profile)",
-                        overview.following_count, rep
-                    )
-                } else {
-                    format!("Seguindo: {} ({} no perfil)", overview.following_count, rep)
-                }
+                format!(
+                    "{} {} ({} {})",
+                    i18n::tr(lang, "Seguindo", "Following"),
+                    overview.following_count,
+                    rep,
+                    i18n::tr(lang, "no perfil", "on profile")
+                )
             }
             _ => {
-                if lang == Language::En {
-                    format!("Following: {}", overview.following_count)
-                } else {
-                    format!("Seguindo: {}", overview.following_count)
-                }
+                format!(
+                    "{}: {}",
+                    i18n::tr(lang, "Seguindo", "Following"),
+                    overview.following_count
+                )
             }
         };
 
-        let summary_text = if lang == Language::En {
-            format!(
-                "{followers_part}  ·  {following_part}  ·  Mutual: {}  ·  Non-reciprocal: {}  ·  Unfollows: {}",
-                overview.mutual_count, overview.non_reciprocal_count, overview.unfollow_events_count
-            )
-        } else {
-            format!(
-                "{followers_part}  ·  {following_part}  ·  Mútuos: {}  ·  Não recíprocos: {}  ·  Unfollows: {}",
-                overview.mutual_count, overview.non_reciprocal_count, overview.unfollow_events_count
-            )
-        };
+        let summary_text = format!(
+            "{followers_part}  ·  {following_part}  ·  {}: {}  ·  {}: {}  ·  {}: {}",
+            i18n::tr(lang, "Mútuos", "Mutual"),
+            overview.mutual_count,
+            i18n::tr(lang, "Não recíprocos", "Non-reciprocal"),
+            overview.non_reciprocal_count,
+            i18n::tr(lang, "Unfollows", "Unfollows"),
+            overview.unfollow_events_count
+        );
         self.stats_label.set_text(&summary_text);
 
         let (batch_active, state, last_prog) = {
@@ -1164,10 +1381,186 @@ impl FollowersDrawer {
         self.update_counts_only();
         self.refresh_unfollows();
         self.refresh_non_reciprocal();
+        self.refresh_targets();
+    }
+
+    pub fn refresh_targets(&self) {
+        let (account_id, lang) = {
+            let cfg = self.config.borrow();
+            (cfg.active_account_id.clone(), cfg.language)
+        };
+        while let Some(child) = self.target_list.first_child() {
+            self.target_list.remove(&child);
+        }
+        while let Some(child) = self.target_events_list.first_child() {
+            self.target_events_list.remove(&child);
+        }
+
+        let targets = self.vault.list_tracked_targets(&account_id).unwrap_or_default();
+        if targets.is_empty() {
+            let empty = Label::new(Some(i18n::tr(
+                lang,
+                "Nenhum perfil rastreado ainda. Digite um @usuario acima para iniciar.",
+                "No tracked profiles yet. Enter a @username above to start.",
+            )));
+            empty.add_css_class("if-muted-label");
+            empty.set_halign(Align::Start);
+            empty.set_wrap(true);
+            self.target_list.append(&empty);
+            return;
+        }
+
+        let current_sel = self.selected_target.borrow().clone();
+        let active_target = current_sel
+            .filter(|s| targets.iter().any(|t| &t.target_username == s))
+            .or_else(|| targets.first().map(|t| t.target_username.clone()));
+        *self.selected_target.borrow_mut() = active_target.clone();
+
+        for t in &targets {
+            let row = GtkBox::new(Orientation::Horizontal, 6);
+            row.add_css_class("if-card");
+
+            let is_sel = active_target.as_deref() == Some(t.target_username.as_str());
+            let info = GtkBox::new(Orientation::Vertical, 2);
+            info.set_hexpand(true);
+
+            let name_lbl = Label::new(Some(&format!(
+                "@{} {}",
+                t.target_username,
+                if is_sel { "•" } else { "" }
+            )));
+            name_lbl.add_css_class("if-card-title");
+            name_lbl.set_halign(Align::Start);
+
+            let sub_lbl = Label::new(Some(&format!(
+                "{} {} · {} {} · -{} / +{} / ✕{}",
+                t.followers_count,
+                i18n::tr(lang, "seguidores", "followers"),
+                t.following_count,
+                i18n::tr(lang, "seguindo", "following"),
+                t.unfollowed_target_count,
+                t.new_follower_count,
+                t.target_unfollowed_count,
+            )));
+            sub_lbl.add_css_class("if-muted-label");
+            sub_lbl.set_halign(Align::Start);
+
+            info.append(&name_lbl);
+            info.append(&sub_lbl);
+
+            let view_btn = Button::with_label(i18n::tr(lang, "Ver", "View"));
+            {
+                let d = self.clone();
+                let u = t.target_username.clone();
+                view_btn.connect_clicked(move |_| d.select_target(Some(u.clone())));
+            }
+
+            let sync_one_btn = Button::with_label(i18n::tr(lang, "Sincronizar", "Sync"));
+            {
+                let tx = self.action_tx.clone();
+                let u = t.target_username.clone();
+                sync_one_btn.connect_clicked(move |_| {
+                    let _ = tx.try_send(UiAction::TriggerTargetFollowersSync {
+                        target_username: u.clone(),
+                    });
+                });
+            }
+
+            let rm_btn = Button::with_label("✕");
+            {
+                let tx = self.action_tx.clone();
+                let u = t.target_username.clone();
+                rm_btn.connect_clicked(move |_| {
+                    let _ = tx.try_send(UiAction::RemoveTrackedTarget {
+                        target_username: u.clone(),
+                    });
+                });
+            }
+
+            row.append(&info);
+            row.append(&view_btn);
+            row.append(&sync_one_btn);
+            row.append(&rm_btn);
+            self.target_list.append(&row);
+        }
+
+        let kind_filter = match self.target_filter_dd.selected() {
+            1 => Some("unfollowed_target"),
+            2 => Some("new_follower"),
+            3 => Some("target_unfollowed"),
+            4 => Some("target_followed"),
+            _ => None,
+        };
+        let events = self
+            .vault
+            .list_tracked_target_events(&account_id, active_target.as_deref(), kind_filter, 200)
+            .unwrap_or_default();
+        if events.is_empty() {
+            let empty_ev = Label::new(Some(i18n::tr(
+                lang,
+                "Nenhuma mudança detectada ainda. Sincronize novamente mais tarde para comparar.",
+                "No changes detected yet. Sync again later to compare.",
+            )));
+            empty_ev.add_css_class("if-muted-label");
+            empty_ev.set_halign(Align::Start);
+            empty_ev.set_wrap(true);
+            self.target_events_list.append(&empty_ev);
+            return;
+        }
+
+        for ev in events {
+            let row = GtkBox::new(Orientation::Horizontal, 8);
+            row.add_css_class("if-card");
+            let col = GtkBox::new(Orientation::Vertical, 2);
+            col.set_hexpand(true);
+
+            let badge_txt = match ev.event_kind.as_str() {
+                "unfollowed_target" => format!(
+                    "{} @{}",
+                    i18n::tr(lang, "Parou de seguir", "Unfollowed"),
+                    ev.target_username
+                ),
+                "new_follower" => format!(
+                    "{} @{}",
+                    i18n::tr(lang, "Começou a seguir", "Started following"),
+                    ev.target_username
+                ),
+                "target_unfollowed" => format!(
+                    "@{} {}",
+                    ev.target_username,
+                    i18n::tr(lang, "deixou de seguir", "unfollowed")
+                ),
+                "target_followed" => format!(
+                    "@{} {}",
+                    ev.target_username,
+                    i18n::tr(lang, "começou a seguir", "started following")
+                ),
+                other => other.to_owned(),
+            };
+
+            let actor_lbl = Label::new(Some(&format!("@{} · {}", ev.actor_username, badge_txt)));
+            actor_lbl.set_halign(Align::Start);
+            actor_lbl.set_wrap(true);
+
+            let ts = DateTime::<Utc>::from_timestamp(ev.detected_at, 0)
+                .map(|dt| dt.with_timezone(&Local).format("%d/%m %H:%M").to_string())
+                .unwrap_or_default();
+            let dt_lbl = Label::new(Some(&ts));
+            dt_lbl.add_css_class("if-muted-label");
+            dt_lbl.set_halign(Align::Start);
+
+            col.append(&actor_lbl);
+            col.append(&dt_lbl);
+            row.append(&col);
+            self.target_events_list.append(&row);
+        }
     }
 
     fn hydrate_failed_logs_if_needed(&self) {
-        let account_id = self.config.borrow().active_account_id.clone();
+        let (account_id, lang) = {
+            let cfg = self.config.borrow();
+            (cfg.active_account_id.clone(), cfg.language)
+        };
         let should_hydrate = {
             let rt = self.runtime.borrow();
             rt.log_hydrated_for_account.as_deref() != Some(account_id.as_str())
@@ -1192,7 +1585,11 @@ impl FollowersDrawer {
                     .last_error
                     .as_deref()
                     .filter(|s| !s.trim().is_empty())
-                    .unwrap_or("falha anterior na fila");
+                    .unwrap_or(i18n::tr(
+                        lang,
+                        "falha anterior na fila",
+                        "previous queue failure",
+                    ));
                 rt.error_logs.push_back(LogEntry {
                     timestamp: ts,
                     level: "error".to_owned(),
@@ -1330,11 +1727,11 @@ impl FollowersDrawer {
 
         if state == "paused" {
             self.cooldown_banner.add_css_class("is-paused");
-            let text = if lang == Language::En {
+            let text = i18n::tr(
+                lang,
+                "Lote pausado. Clique em \"Continuar\" para retomar ou \"Parar\" para encerrar mantendo a fila.",
                 "Batch paused. Click \"Resume\" to continue or \"Stop\" to finish while keeping the queue."
-            } else {
-                "Lote pausado. Clique em \"Continuar\" para retomar ou \"Parar\" para encerrar mantendo a fila."
-            };
+            );
             self.cooldown_banner_label.set_text(text);
             self.cooldown_banner.set_visible(true);
             return;
@@ -1494,6 +1891,8 @@ impl FollowersDrawer {
                 } else {
                     "Copiar @"
                 });
+                let lang = self.config.borrow().language;
+                copy_btn.set_label(i18n::tr(lang, "Copiar @", "Copy @"));
                 copy_btn.add_css_class("if-secondary-btn");
                 let tx = self.action_tx.clone();
                 let uname = ev.username.clone();
@@ -1697,32 +2096,38 @@ impl FollowersDrawer {
             let next_chunk = remaining.min(NONREC_PAGE_SIZE);
             if lang == Language::En {
                 self.nonrec_count_label.set_text(&format!(
-                    "Showing {shown} of {total_matched} non-reciprocal accounts"
+                    "{} {shown} {} {total_matched} {}",
+                    i18n::tr(lang, "Mostrando", "Showing"),
+                    i18n::tr(lang, "de", "of"),
+                    i18n::tr(lang, "não recíprocos", "non-reciprocal accounts")
                 ));
                 self.load_more_btn.set_label(&format!(
-                    "{} (+{next_chunk} · {remaining} left)",
-                    i18n::t(lang, "uf.btn_load_more")
+                    "{} (+{next_chunk} · {remaining} {})",
+                    i18n::t(lang, "uf.btn_load_more"),
+                    i18n::tr(lang, "restantes", "left")
                 ));
             } else {
                 self.nonrec_count_label.set_text(&format!(
-                    "Mostrando {shown} de {total_matched} não recíprocos"
+                    "{} {shown} {} {total_matched} {}",
+                    i18n::tr(lang, "Mostrando", "Showing"),
+                    i18n::tr(lang, "de", "of"),
+                    i18n::tr(lang, "não recíprocos", "non-reciprocal")
                 ));
                 self.load_more_btn.set_label(&format!(
-                    "{} (+{next_chunk} · {remaining} restantes)",
-                    i18n::t(lang, "uf.btn_load_more")
+                    "{} (+{next_chunk} · {remaining} {})",
+                    i18n::t(lang, "uf.btn_load_more"),
+                    i18n::tr(lang, "restantes", "left")
                 ));
             }
             if self.load_more_btn.parent().is_none() {
                 self.non_reciprocal_list.append(&self.load_more_btn);
             }
         } else {
-            if lang == Language::En {
-                self.nonrec_count_label
-                    .set_text(&format!("{total_matched} non-reciprocal account(s)"));
-            } else {
-                self.nonrec_count_label
-                    .set_text(&format!("{total_matched} conta(s) não recíproca(s)"));
-            }
+            self.nonrec_count_label.set_text(&format!(
+                "{} {total_matched} {}",
+                i18n::tr(lang, "Mostrando", "Showing"),
+                i18n::tr(lang, "conta(s) não recíproca(s)", "non-reciprocal account(s)")
+            ));
             if self.load_more_btn.parent().is_some() {
                 self.non_reciprocal_list.remove(&self.load_more_btn);
             }

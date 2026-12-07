@@ -33,6 +33,7 @@ pub const BUILTIN_THEME_IDS: &[&str] = &[
 #[serde(rename_all = "snake_case")]
 pub enum Language {
     PtBr,
+    #[default]
     En,
     #[default]
     Ko,
@@ -163,7 +164,7 @@ impl AccountProfile {
     pub fn default_primary() -> Self {
         Self {
             id: "primary".to_owned(),
-            display_name: "Principal".to_owned(),
+            display_name: "Primary".to_owned(),
             username_hint: String::new(),
             avatar_color: "#E1306C".to_owned(),
             proxy: ProxyConfig::default(),

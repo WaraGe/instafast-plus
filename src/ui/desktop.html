@@ -388,10 +388,25 @@
         <form id="block-check-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <input name="username" placeholder="@username" maxlength="64" required style="flex:1;min-width:180px;">
           <button class="if-btn primary" data-label="Verificar|Check"></button>
+          <button type="button" id="view-anon-btn" class="if-btn" data-label="Ver sem login|View anonymously"></button>
         </form>
         <div id="block-verdict-box" hidden style="padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-top:6px;">
           <strong id="block-verdict-title" style="display:block;margin-bottom:4px;"></strong>
           <p id="block-verdict-detail" style="font-size:13px;white-space:pre-line;color:var(--text-2);"></p>
+        </div>
+        <p id="anon-profile-status" hidden style="font-size:13px;color:var(--text-2);margin-top:6px;"></p>
+        <div id="anon-profile-box" hidden style="padding:12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-top:6px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;gap:10px;align-items:center;">
+            <img id="anon-profile-avatar" hidden alt="" style="width:48px;height:48px;border-radius:50%;object-fit:cover;">
+            <div style="flex:1;min-width:0;">
+              <strong id="anon-profile-name" style="display:block;"></strong>
+              <span id="anon-profile-counts" style="font-size:12px;color:var(--text-2);"></span>
+            </div>
+            <button type="button" id="anon-profile-open" class="if-mini-btn primary" data-label="Abrir no navegador|Open in browser"></button>
+          </div>
+          <p id="anon-profile-bio" hidden style="font-size:13px;white-space:pre-line;"></p>
+          <p id="anon-profile-note" hidden style="font-size:12px;color:var(--text-2);"></p>
+          <ul id="anon-profile-posts"></ul>
         </div>
       </section>
       <section class="if-sec">
@@ -408,6 +423,26 @@
       <section class="if-sec">
         <h2 data-label="Mudanças no histórico local|Changes in local history"></h2>
         <ul id="follower-events"></ul>
+      </section>
+      <section class="if-sec">
+        <h2 data-label="Rastrear perfil específico|Track specific user"></h2>
+        <form id="target-track-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input name="target_username" placeholder="@username" maxlength="64" required style="flex:1;min-width:180px;">
+          <button class="if-btn primary" data-label="Rastrear e sincronizar|Track &amp; Sync"></button>
+          <button type="button" class="if-btn" data-action="cancel_target_followers_sync" data-label="Cancelar|Cancel"></button>
+        </form>
+        <p id="target-sync-status" style="color:var(--text-2);font-size:13px;margin-top:6px;"></p>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
+          <select id="target-event-filter" style="flex:1;">
+            <option value="all" data-label="Todos os eventos|All events"></option>
+            <option value="unfollowed_target" data-label="Pararam de seguir o perfil|Unfollowed them"></option>
+            <option value="new_follower" data-label="Começaram a seguir o perfil|Started following them"></option>
+            <option value="target_unfollowed" data-label="Perfil parou de seguir|They unfollowed"></option>
+            <option value="target_followed" data-label="Perfil começou a seguir|They followed"></option>
+          </select>
+        </div>
+        <ul id="tracked-targets-list"></ul>
+        <ul id="tracked-target-events-list"></ul>
       </section>
     </section>
 
@@ -456,11 +491,35 @@
       </section>
     </section>
 
+    <section id="update-modal" hidden>
+      <div class="if-card-head">
+        <h1 data-label="Atualização disponível|Update available"></h1>
+        <button type="button" class="if-btn" data-action="dismiss_update" data-label="Depois|Later"></button>
+      </div>
+      <p id="update-version" style="font-weight:600;"></p>
+      <p id="update-notes" style="color:var(--text-2);font-size:13px;white-space:pre-line;"></p>
+      <p id="update-status" style="color:var(--accent);font-size:13px;" hidden></p>
+      <p id="update-error" style="color:var(--danger);font-size:13px;" hidden></p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">
+        <button type="button" id="update-later-btn" class="if-btn" data-action="dismiss_update" data-label="Depois|Later"></button>
+        <button type="button" id="update-install-btn" class="if-btn primary" data-action="install_update" data-label="Baixar e instalar|Download & Install"></button>
+      </div>
+    </section>
+
     <div id="settings" hidden>
       <div class="if-card-head">
         <h1 data-label="Configurações|Settings"></h1>
         <button type="button" class="if-btn" data-action="done" data-label="Fechar|Close"></button>
       </div>
+      <section class="if-sec">
+        <h2 data-label="Idioma|Language"></h2>
+        <label><span data-label="Idioma da interface|Interface language"></span>
+          <select id="language-select">
+            <option value="en">English</option>
+            <option value="pt-BR">Português (Brasil)</option>
+          </select>
+        </label>
+      </section>
       <section id="privacy-section" class="if-sec">
         <h2 data-label="Modo fantasma e anúncios|Ghost Mode and ads"></h2>
         <p id="safe-mode" data-label="Modo seguro ativo. Reinicie sem --safe-mode para aplicar estes filtros.|Safe mode is active. Restart without --safe-mode to apply these filters." hidden></p>
@@ -583,6 +642,11 @@
   });
   form('profile', 'open_profile');
   form('block-check-form', 'check_block_status');
+  el('view-anon-btn').onclick = () => {
+    const username = el('block-check-form').elements.username.value.trim();
+    if (username) send('view_profile_anonymously', { username });
+  };
+  form('target-track-form', 'sync_target_followers');
   form('export-prefs', 'export_preferences');
   form('import-prefs', 'import_preferences');
   form('unlock', 'unlock');
@@ -603,6 +667,7 @@
     options: Object.fromEntries(Array.from(el('privacy').querySelectorAll('input')).map(input => [input.name, input.checked]))
   }));
   form('tray', 'tray_settings', data => ({ close_to_tray: !!data.close, start_minimized_to_tray: !!data.start }));
+  el('language-select').onchange = event => send('set_language', { language: event.target.value });
   el('disable').onclick = () => {
     const current = el('lock-settings').elements.current;
     send('disable_lock', { current: current.value });
@@ -629,9 +694,23 @@
     document.querySelectorAll('[data-tip]').forEach(node => {
       node.title = localized(node.dataset.tip);
     });
+    const showUpdate = !!state.updateModal && !state.locked;
     document.querySelector('main.if-overlay').hidden = !state.panel;
     el('unlock').hidden = !state.locked;
-    el('settings').hidden = !state.panel || state.locked || state.downloadsOpen || !!state.auxPanel;
+    el('update-modal').hidden = !showUpdate;
+    if (showUpdate) {
+      const u = state.updateModal;
+      el('update-version').textContent = (english ? 'New version: v' : 'Nova versão: v') + u.current + ' → v' + u.latest;
+      el('update-notes').textContent = (u.notes || '').split('\n').slice(0, 5).join('\n');
+      el('update-status').hidden = !u.installing;
+      el('update-status').textContent = english ? 'Downloading and installing update...' : 'Baixando e instalando atualização...';
+      el('update-error').hidden = !u.error;
+      el('update-error').textContent = u.error || '';
+      el('update-later-btn').disabled = !!u.installing;
+      el('update-install-btn').disabled = !!u.installing;
+    }
+    el('settings').hidden = !state.panel || state.locked || showUpdate || state.downloadsOpen || !!state.auxPanel;
+    el('language-select').value = state.lang;
     el('mark-read').hidden = !state.manualRead;
     el('demo-pill').hidden = !state.demo;
     el('ghost-btn').classList.toggle('ghost-on', !!state.ghostActive);
@@ -648,7 +727,7 @@
       el('recent-dl').hidden = true;
     }
     for (const name of ['vault', 'followers', 'palette', 'accounts']) {
-      el(name + '-panel').hidden = !state.panel || state.locked || state.auxPanel !== name;
+      el(name + '-panel').hidden = !state.panel || state.locked || showUpdate || state.auxPanel !== name;
     }
     if (state.vault) {
       el('cipher').textContent = state.vault.cipher ? 'SQLCipher ' + state.vault.cipher : 'SQLCipher';
@@ -693,6 +772,41 @@
       } else {
         el('block-verdict-box').hidden = true;
       }
+      el('anon-profile-status').hidden = !state.followers.anonymousProfileStatus;
+      el('anon-profile-status').textContent = state.followers.anonymousProfileStatus || '';
+      if (state.followers.anonymousProfile) {
+        const p = state.followers.anonymousProfile;
+        el('anon-profile-box').hidden = false;
+        el('anon-profile-name').textContent = (p.full_name ? p.full_name + ' ' : '') + '(@' + p.username + ')' + (p.is_verified ? ' ✓' : '');
+        const parts = [];
+        if (p.followers_text) parts.push(p.followers_text + ' ' + (english ? 'followers' : 'seguidores'));
+        if (p.following_text) parts.push(p.following_text + ' ' + (english ? 'following' : 'seguindo'));
+        if (p.posts_text) parts.push(p.posts_text + ' ' + (english ? 'posts' : 'publicações'));
+        if (p.is_private === true) parts.push(english ? 'Private' : 'Privada');
+        if (p.is_private === false) parts.push(english ? 'Public' : 'Pública');
+        el('anon-profile-counts').textContent = parts.join(' · ');
+        el('anon-profile-avatar').hidden = !p.avatar_url;
+        if (p.avatar_url) el('anon-profile-avatar').src = p.avatar_url;
+        el('anon-profile-bio').hidden = !p.biography;
+        el('anon-profile-bio').textContent = p.biography || '';
+        el('anon-profile-note').hidden = !p.note;
+        el('anon-profile-note').textContent = p.note || '';
+        el('anon-profile-open').onclick = () => send('open_external_url', { url: p.profile_url });
+        el('anon-profile-posts').replaceChildren(...(p.posts || []).map(post => {
+          const li = document.createElement('li');
+          const txt = document.createElement('span');
+          txt.textContent = (post.is_video ? '[Video] ' : '[Post] ') + (post.caption || post.shortcode);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'if-mini-btn';
+          btn.textContent = english ? 'Open' : 'Abrir';
+          btn.onclick = () => send('open_external_url', { url: post.post_url });
+          li.append(txt, btn);
+          return li;
+        }));
+      } else {
+        el('anon-profile-box').hidden = true;
+      }
       el('non-reciprocal-list').replaceChildren(...(state.followers.nonReciprocal || []).map(name => {
         const li = document.createElement('li');
         const span = document.createElement('span');
@@ -710,6 +824,53 @@
         item.textContent = '@' + name;
         return item;
       }));
+      el('target-sync-status').textContent = state.followers.targetSyncStatus || '';
+      const selectedTargetFilter = el('target-event-filter').value || 'all';
+      if (!el('target-event-filter').dataset.bound) {
+        el('target-event-filter').dataset.bound = '1';
+        el('target-event-filter').onchange = () => { if (previous) render(previous); };
+      }
+      el('tracked-targets-list').replaceChildren(...(state.followers.trackedTargets || []).map(t => {
+        const li = document.createElement('li');
+        const span = document.createElement('span');
+        span.textContent = '@' + t.target_username + ' · ' + t.followers_count + ' / ' + t.following_count;
+        const actions = document.createElement('span');
+        actions.style.display = 'inline-flex';
+        actions.style.gap = '6px';
+        const syncBtn = document.createElement('button');
+        syncBtn.type = 'button';
+        syncBtn.className = 'if-mini-btn primary';
+        syncBtn.textContent = english ? 'Sync' : 'Sincronizar';
+        syncBtn.onclick = () => send('sync_target_followers', { target_username: t.target_username });
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'if-mini-btn';
+        rmBtn.textContent = '✕';
+        rmBtn.onclick = () => send('remove_tracked_target', { target_username: t.target_username });
+        actions.append(syncBtn, rmBtn);
+        li.append(span, actions);
+        return li;
+      }));
+      const kindLabels = english ? {
+        unfollowed_target: 'unfollowed',
+        new_follower: 'started following',
+        target_unfollowed: 'they unfollowed',
+        target_followed: 'they followed'
+      } : {
+        unfollowed_target: 'parou de seguir',
+        new_follower: 'começou a seguir',
+        target_unfollowed: 'deixou de seguir',
+        target_followed: 'começou a seguir'
+      };
+      const filteredTargetEvents = (state.followers.trackedTargetEvents || []).filter(ev =>
+        selectedTargetFilter === 'all' || ev.event_kind === selectedTargetFilter
+      );
+      el('tracked-target-events-list').replaceChildren(...filteredTargetEvents.map(ev => {
+        const li = document.createElement('li');
+        const verb = kindLabels[ev.event_kind] || ev.event_kind;
+        li.textContent = '@' + ev.target_username + ': ' + verb + ' @' + ev.actor_username + ' (' + ev.detected_at + ')';
+        return li;
+      }));
     }
     if (state.auxPanel === 'palette') {
       const hits = (state.profileSearch || []).map(hit => {
@@ -725,7 +886,7 @@
       });
       el('palette-profile-results').replaceChildren(...hits);
     }
-    el('downloads-panel').hidden = !state.panel || state.locked || !state.downloadsOpen;
+    el('downloads-panel').hidden = !state.panel || state.locked || showUpdate || !state.downloadsOpen;
     el('safe-mode').hidden = !state.safeMode;
     el('chats').hidden = state.demo;
     if (state.downloadsOpen) {

@@ -4,7 +4,8 @@
 use crate::core::app_lock::{
     AppLockState, BiometricOutcome, UnlockOutcome, attempt_biometric_unlock, is_biometric_available,
 };
-use crate::core::config::AppConfig;
+use crate::core::config::{AppConfig, Language};
+use crate::core::i18n::tr;
 use crate::ipc::UiAction;
 use gtk4::prelude::*;
 use gtk4::{Align, Box as GtkBox, Button, Label, Orientation, PasswordEntry};
@@ -20,6 +21,7 @@ pub struct LockScreen {
     bio_btn: Button,
     config: Rc<RefCell<AppConfig>>,
     lock_state: Rc<RefCell<AppLockState>>,
+    lang: Language,
 }
 
 impl LockScreen {
@@ -29,6 +31,7 @@ impl LockScreen {
         tokio_rt: Arc<tokio::runtime::Runtime>,
         action_tx: async_channel::Sender<UiAction>,
     ) -> Self {
+        let lang = config.borrow().language;
         let backdrop = GtkBox::new(Orientation::Vertical, 0);
         backdrop.add_css_class("if-lock-backdrop");
         backdrop.set_hexpand(true);
@@ -48,16 +51,24 @@ impl LockScreen {
         icon.add_css_class("if-lock-icon");
         card.append(&icon);
 
-        let title = Label::new(Some("InstaFast Plus Bloqueado"));
+        let title = Label::new(Some(tr(
+            lang,
+            "InstaFast Plus Bloqueado",
+            "InstaFast Plus Locked",
+        )));
         title.add_css_class("if-drawer-title");
         card.append(&title);
 
-        let subtitle = Label::new(Some("Digite seu PIN ou senha para continuar."));
+        let subtitle = Label::new(Some(tr(
+            lang,
+            "Digite seu PIN ou senha para continuar.",
+            "Enter your PIN or password to continue.",
+        )));
         subtitle.add_css_class("if-muted-label");
         card.append(&subtitle);
 
         let entry = PasswordEntry::new();
-        entry.set_placeholder_text(Some("PIN ou senha..."));
+        entry.set_placeholder_text(Some(tr(lang, "PIN ou senha...", "PIN or password...")));
         entry.set_show_peek_icon(true);
         card.append(&entry);
 
@@ -66,11 +77,15 @@ impl LockScreen {
         status_label.set_wrap(true);
         card.append(&status_label);
 
-        let unlock_btn = Button::with_label("Desbloquear");
+        let unlock_btn = Button::with_label(tr(lang, "Desbloquear", "Unlock"));
         unlock_btn.add_css_class("if-primary-btn");
         card.append(&unlock_btn);
 
-        let bio_btn = Button::with_label("Desbloquear com Biometria");
+        let bio_btn = Button::with_label(tr(
+            lang,
+            "Desbloquear com Biometria",
+            "Unlock with Biometrics",
+        ));
         bio_btn.add_css_class("if-secondary-btn");
         card.append(&bio_btn);
 
@@ -83,6 +98,7 @@ impl LockScreen {
             bio_btn: bio_btn.clone(),
             config: config.clone(),
             lock_state: lock_state.clone(),
+            lang,
         };
 
         let try_unlock = {
@@ -102,18 +118,28 @@ impl LockScreen {
                         s.entry.set_text("");
                         if wait.as_secs() > 0 {
                             s.status_label.set_text(&format!(
-                                "PIN/senha incorreto ({failures} tentativas). Aguarde {}s.",
+                                "{} ({failures} {}). {} {}s.",
+                                tr(s.lang, "PIN/senha incorreto", "Incorrect PIN or password"),
+                                tr(s.lang, "tentativas", "attempts"),
+                                tr(s.lang, "Aguarde", "Wait"),
                                 wait.as_secs()
                             ));
                         } else {
                             s.status_label.set_text(&format!(
-                                "PIN/senha incorreto ({failures} tentativa(s))."
+                                "{} ({failures} {}).",
+                                tr(s.lang, "PIN/senha incorreto", "Incorrect PIN or password"),
+                                tr(s.lang, "tentativas", "attempts"),
                             ));
                         }
                     }
                     UnlockOutcome::LockedOut { remaining } => {
                         s.status_label.set_text(&format!(
-                            "Muitas tentativas. Tente novamente em {}s.",
+                            "{}{}s.",
+                            tr(
+                                s.lang,
+                                "Muitas tentativas. Tente novamente em ",
+                                "Too many attempts. Try again in "
+                            ),
                             remaining.as_secs().max(1)
                         ));
                     }
@@ -138,7 +164,11 @@ impl LockScreen {
             let bio_b = bio_btn.clone();
             bio_btn.connect_clicked(move |_| {
                 bio_b.set_sensitive(false);
-                s.status_label.set_text("Aguardando autenticação biométrica...");
+                s.status_label.set_text(tr(
+                    s.lang,
+                    "Aguardando autenticação biométrica...",
+                    "Waiting for biometric authentication...",
+                ));
                 let (res_tx, res_rx) = async_channel::bounded::<BiometricOutcome>(1);
                 rt.spawn_blocking(move || {
                     let outcome = attempt_biometric_unlock();
@@ -159,12 +189,25 @@ impl LockScreen {
                                 let _ = tx_ui.try_send(UiAction::UnlockApp);
                             }
                             BiometricOutcome::Rejected(msg) => {
-                                s_ui.status_label
-                                    .set_text(&format!("Biometria recusada: {msg}. Use seu PIN."));
+                                s_ui.status_label.set_text(&format!(
+                                    "{} {msg}. {}",
+                                    tr(
+                                        s_ui.lang,
+                                        "Biometria recusada:",
+                                        "Biometrics rejected:"
+                                    ),
+                                    tr(s_ui.lang, "Use seu PIN.", "Use your PIN.")
+                                ));
                             }
                             BiometricOutcome::Unavailable(msg) => {
                                 s_ui.status_label.set_text(&format!(
-                                    "Biometria indisponível ({msg}). Use seu PIN."
+                                    "{} ({msg}). {}",
+                                    tr(
+                                        s_ui.lang,
+                                        "Biometria indisponível",
+                                        "Biometrics unavailable"
+                                    ),
+                                    tr(s_ui.lang, "Use seu PIN.", "Use your PIN.")
                                 ));
                             }
                         }
@@ -213,14 +256,16 @@ pub struct ChatUnlockModal {
     status_label: Label,
     pending_thread: Rc<RefCell<Option<String>>>,
     lock_state: Rc<RefCell<AppLockState>>,
+    lang: Language,
 }
 
 impl ChatUnlockModal {
     pub fn build(
-        _config: Rc<RefCell<AppConfig>>,
+        config: Rc<RefCell<AppConfig>>,
         lock_state: Rc<RefCell<AppLockState>>,
         action_tx: async_channel::Sender<UiAction>,
     ) -> Self {
+        let lang = config.borrow().language;
         let backdrop = GtkBox::new(Orientation::Vertical, 0);
         backdrop.add_css_class("if-modal-backdrop");
         backdrop.set_hexpand(true);
@@ -234,12 +279,16 @@ impl ChatUnlockModal {
         card.set_vexpand(true);
         card.set_width_request(360);
 
-        let title_label = Label::new(Some("Desbloquear conversa"));
+        let title_label = Label::new(Some(tr(lang, "Desbloquear conversa", "Unlock conversation")));
         title_label.add_css_class("if-drawer-title");
         card.append(&title_label);
 
         let entry = PasswordEntry::new();
-        entry.set_placeholder_text(Some("Senha ou PIN da conversa..."));
+        entry.set_placeholder_text(Some(tr(
+            lang,
+            "Senha ou PIN da conversa...",
+            "Conversation password or PIN...",
+        )));
         entry.set_show_peek_icon(true);
         card.append(&entry);
 
@@ -249,11 +298,11 @@ impl ChatUnlockModal {
         card.append(&status_label);
 
         let btn_row = GtkBox::new(Orientation::Horizontal, 8);
-        let cancel_btn = Button::with_label("Cancelar");
+        let cancel_btn = Button::with_label(tr(lang, "Cancelar", "Cancel"));
         cancel_btn.add_css_class("if-secondary-btn");
         cancel_btn.set_hexpand(true);
 
-        let unlock_btn = Button::with_label("Desbloquear");
+        let unlock_btn = Button::with_label(tr(lang, "Desbloquear", "Unlock"));
         unlock_btn.add_css_class("if-primary-btn");
         unlock_btn.set_hexpand(true);
 
@@ -271,6 +320,7 @@ impl ChatUnlockModal {
             status_label,
             pending_thread,
             lock_state,
+            lang,
         };
 
         {
@@ -298,10 +348,17 @@ impl ChatUnlockModal {
                     }
                     Ok(false) => {
                         m.entry.set_text("");
-                        m.status_label.set_text("Senha da conversa incorreta.");
+                        m.status_label.set_text(tr(
+                            m.lang,
+                            "Senha da conversa incorreta.",
+                            "Incorrect conversation password.",
+                        ));
                     }
                     Err(err) => {
-                        m.status_label.set_text(&format!("Erro ao desbloquear: {err}"));
+                        m.status_label.set_text(&format!(
+                            "{} {err}",
+                            tr(m.lang, "Erro ao desbloquear:", "Error unlocking:")
+                        ));
                     }
                 }
             }
@@ -328,8 +385,10 @@ impl ChatUnlockModal {
         let label = thread_name
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(thread_id);
-        self.title_label
-            .set_text(&format!("Desbloquear conversa: {label}"));
+        self.title_label.set_text(&format!(
+            "{}: {label}",
+            tr(self.lang, "Desbloquear conversa", "Unlock conversation")
+        ));
         self.entry.set_text("");
         self.status_label.set_text("");
         self.backdrop.set_visible(true);
