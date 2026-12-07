@@ -64,7 +64,7 @@ jobs:
           old_head="$(git rev-parse HEAD)"
           target="$(git rev-parse "refs/tags/$UPSTREAM_TAG^{commit}")"
 
-          if git merge-base --is-ancestor "$target" "$old_head"; then
+          if git merge-base --is-ancestor "$target" "$old_head" && [ "$RELEASE_EXISTS" = "true" ]; then
             if [ "$RELEASE_EXISTS" = "true" ]; then
               echo "changed=false" >> "$GITHUB_OUTPUT"
               echo "Korean branch and release already contain $UPSTREAM_TAG."
@@ -103,54 +103,45 @@ jobs:
             fi
           done
 
-          # Reconcile upstream's new language enum with the Korean default.
-          # Keep Ko as the sole default variant and make the two-language helper exhaustive.
-          perl -0pi -e 's/(pub enum Language\s*\{.*?)[ \t]*#\[default\][ \t]*\n([ \t]*En,)/$1$2/s' src/core/config.rs
-          sed -i '/Language::En => en,/a\        Language::Ko => en,' src/core/i18n.rs
-          grep -A5 'pub enum Language' src/core/config.rs
-          grep -q 'Language::Ko => en,' src/core/i18n.rs
-
-          # Keep automatic updates inside the Korean fork, not the original English release.
-          sed -i 's#https://api.github.com/repos/lucasapolinarioo/instafast-plus/releases/latest#https://api.github.com/repos/WaraGe/instafast-plus/releases/latest#' src/core/updater.rs
-          grep -q 'https://api.github.com/repos/WaraGe/instafast-plus/releases/latest' src/core/updater.rs
-          git add src/core/updater.rs
-          # Hide Windows PowerShell helper consoles during update installation.
+          # Reconcile Korean changes with the current upstream API.
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("src/core/updater.rs")
-          text = p.read_text(encoding="utf-8")
-          text = text.replace('std::process::Command::new("powershell")', '{\n        use std::os::windows::process::CommandExt;\n        let mut cmd = std::process::Command::new("powershell");\n        cmd.creation_flags(0x08000000);\n        cmd\n    }')
-          p.write_text(text, encoding="utf-8")
-          # Preserve Korean as the default after upstream changes.
-          p = Path("src/core/config.rs")
-          text = p.read_text(encoding="utf-8")
-          text = text.replace('    #[default]\n    En,\n', '    En,\n')
-          if '    #[default]\n    Ko,' not in text and '    Ko,' in text:
-              text = text.replace('    Ko,', '    #[default]\n    Ko,', 1)
-          p.write_text(text, encoding="utf-8")
-          # Resolve known API and enum differences introduced in v0.2.6.
-          p = Path("src/ui/desktop.rs")
-          text = p.read_text(encoding="utf-8")
-          text = text.replace("features::read_followers_file(&file, false)?", "features::read_followers_file(&file, false, Language::Ko)?")
-          p.write_text(text, encoding="utf-8")
-          p = Path("src/core/i18n.rs")
-          text = p.read_text(encoding="utf-8")
-          text = text.replace('Language::Ko => en,\n        Language::Ko => unreachable!("Korean handled above"),', 'Language::Ko => en,')
-          p.write_text(text, encoding="utf-8")
-          p = Path("src/core/config.rs")
-          text = p.read_text(encoding="utf-8")
           import re
-          text = re.sub(r'(#\[default\]\s*En,)', "En,", text, count=1)
-          p.write_text(text, encoding="utf-8")
-                    p = Path("tests/integration_tests.rs")
+          p = Path("src/core/config.rs")
+          data = p.read_text(encoding="utf-8")
+          data = re.sub(r'(?m)^\s*#\[default\]\s*\n(\s*En,)', r'\1', data)
+          if 'Ko,' in data:
+              data = re.sub(r'(?m)^(\s*)Ko,', r'\1#[default]\n\1Ko,', data, count=1) if '#[default]\n    Ko,' not in data else data
+          p.write_text(data, encoding="utf-8")
+
+          p = Path("src/core/i18n.rs")
+          data = p.read_text(encoding="utf-8")
+          # v0.2.6 introduces a two-language helper which must handle Ko.
+          data = data.replace('Language::En => en,\n', 'Language::En => en,\n        Language::Ko => en,\n') if 'Language::Ko => en,' not in data else data
+          data = data.replace('Language::Ko => en,\n        Language::Ko => unreachable!("Korean handled above"),', 'Language::Ko => en,')
+          p.write_text(data, encoding="utf-8")
+
+          p = Path("src/ui/desktop.rs")
+          data = p.read_text(encoding="utf-8")
+          data = data.replace("features::read_followers_file(&file, false)?", "features::read_followers_file(&file, false, Language::Ko)?")
+          p.write_text(data, encoding="utf-8")
+
+          p = Path("tests/integration_tests.rs")
           if p.exists():
-              text = p.read_text(encoding="utf-8")
-              text = text.replace("assert_eq!(cfg.language, Language::En);", "assert_eq!(cfg.language, Language::Ko);")
-              text = text.replace("assert_eq!(cfg.language, Language::PtBr);", "assert_eq!(cfg.language, Language::Ko);")
-              p.write_text(text, encoding="utf-8")
+              data = p.read_text(encoding="utf-8")
+              data = data.replace("assert_eq!(cfg.language, Language::En);", "assert_eq!(cfg.language, Language::Ko);")
+              data = data.replace("assert_eq!(cfg.language, Language::PtBr);", "assert_eq!(cfg.language, Language::Ko);")
+              p.write_text(data, encoding="utf-8")
+
+          p = Path("src/core/updater.rs")
+          data = p.read_text(encoding="utf-8")
+          data = data.replace("https://api.github.com/repos/lucasapolinarioo/instafast-plus/releases/latest", "https://api.github.com/repos/WaraGe/instafast-plus/releases/latest")
+          # Windows child process must not open a console.
+          data = data.replace('std::process::Command::new("powershell")', '{ let mut cmd = std::process::Command::new("powershell");\n        use std::os::windows::process::CommandExt;\n        cmd.creation_flags(0x08000000); cmd }')
+          p.write_text(data, encoding="utf-8")
           PY
-          git add src/core/config.rs src/core/updater.rs src/core/i18n.rs src/ui/desktop.rs tests/integration_tests.rs
-          git diff --cached --quiet || git commit -m "Keep Korean defaults and hide Windows helper consoles"
+          git add src/core/config.rs src/core/i18n.rs src/ui/desktop.rs src/core/updater.rs tests/integration_tests.rs
+          git diff --cached --quiet || git commit -m "Fix Korean v0.2.6 compatibility and hide updater console"
 
           # Preserve this maintained workflow after replaying the fork commits.
           git checkout "$old_head" -- .github/workflows/upstream-sync.yml
