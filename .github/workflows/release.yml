@@ -11,18 +11,62 @@ on:
       - "Cargo.lock"
       - ".github/workflows/release.yml"
   workflow_dispatch:
+  schedule:
+    - cron: "0 * * * *"
 
 permissions:
   contents: write
 
 jobs:
+  sync-upstream:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.sync.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feature/korean-localization
+          fetch-depth: 0
+      - name: Merge latest upstream release
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/lucasapolinarioo/instafast-plus.git
+          git fetch upstream --tags --force
+          latest=$(git tag -l "v*" --sort=-v:refname | head -1)
+          echo "Upstream release: $latest"
+          git merge --no-edit -X ours "$latest"
+          python3 - <<'PY'
+          import re, subprocess
+          from pathlib import Path
+          version=subprocess.check_output(["git","tag","-l","v*","--sort=-v:refname"],text=True).splitlines()[0][1:]
+          p=Path("Cargo.toml")
+          s=p.read_text()
+          s=re.sub(r'(?m)^version = "[^"]+"',f'version = "{version}"',s,count=1)
+          p.write_text(s)
+          PY
+          cargo update --workspace
+          git add Cargo.toml Cargo.lock
+          git diff --cached --quiet || git commit -m "Sync package version with $latest"
+          git push origin HEAD:feature/korean-localization
+          echo "version=${latest#v}" >> "$GITHUB_OUTPUT"
   build-windows:
+    needs: sync-upstream
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
         with:
           ref: feature/korean-localization
       - uses: dtolnay/rust-toolchain@stable
+      - name: Verify package version
+        shell: pwsh
+        run: |
+          $expected = "${{ needs.sync-upstream.outputs.version }}"
+          $actual = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches.Groups[1].Value
+          if ($actual -ne $expected) { throw "Version mismatch: $actual != $expected" }
       - name: Run tests
         run: cargo test --locked
       - name: Build release binary
