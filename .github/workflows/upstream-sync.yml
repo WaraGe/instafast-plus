@@ -128,14 +128,28 @@ jobs:
           if '    #[default]\n    Ko,' not in text and '    Ko,' in text:
               text = text.replace('    Ko,', '    #[default]\n    Ko,', 1)
           p.write_text(text, encoding="utf-8")
-          p = Path("tests/integration_tests.rs")
+          # Resolve known API and enum differences introduced in v0.2.6.
+          p = Path("src/ui/desktop.rs")
+          text = p.read_text(encoding="utf-8")
+          text = text.replace("features::read_followers_file(&file, false)?", "features::read_followers_file(&file, false, Language::Ko)?")
+          p.write_text(text, encoding="utf-8")
+          p = Path("src/core/i18n.rs")
+          text = p.read_text(encoding="utf-8")
+          text = text.replace('Language::Ko => en,\n        Language::Ko => unreachable!("Korean handled above"),', 'Language::Ko => en,')
+          p.write_text(text, encoding="utf-8")
+          p = Path("src/core/config.rs")
+          text = p.read_text(encoding="utf-8")
+          import re
+          text = re.sub(r'(#\[default\]\s*En,)', "En,", text, count=1)
+          p.write_text(text, encoding="utf-8")
+                    p = Path("tests/integration_tests.rs")
           if p.exists():
               text = p.read_text(encoding="utf-8")
               text = text.replace("assert_eq!(cfg.language, Language::En);", "assert_eq!(cfg.language, Language::Ko);")
               text = text.replace("assert_eq!(cfg.language, Language::PtBr);", "assert_eq!(cfg.language, Language::Ko);")
               p.write_text(text, encoding="utf-8")
           PY
-          git add src/core/config.rs src/core/updater.rs tests/integration_tests.rs
+          git add src/core/config.rs src/core/updater.rs src/core/i18n.rs src/ui/desktop.rs tests/integration_tests.rs
           git diff --cached --quiet || git commit -m "Keep Korean defaults and hide Windows helper consoles"
 
           # Preserve this maintained workflow after replaying the fork commits.
