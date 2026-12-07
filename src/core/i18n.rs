@@ -15,6 +15,7 @@ pub fn tr<'a>(lang: Language, pt: &'a str, en: &'a str) -> &'a str {
     match lang {
         Language::PtBr => pt,
         Language::En => en,
+        Language::Ko => en,
     }
 }
 
