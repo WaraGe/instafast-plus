@@ -483,6 +483,53 @@ impl Vault {
         followers::record_unfollow_outcome(&guard, account_id, username, user_id, outcome, error)
     }
 
+    pub fn record_target_snapshot(
+        &self,
+        account_id: &str,
+        target_username: &str,
+        target_user_id: Option<&str>,
+        followers: &[SyncUserEntry],
+        following: &[SyncUserEntry],
+    ) -> VaultResult<followers::TargetSyncDiff> {
+        let guard = self.db.lock().unwrap_or_else(|p| p.into_inner());
+        followers::record_target_snapshot(
+            &guard,
+            account_id,
+            target_username,
+            target_user_id,
+            followers,
+            following,
+        )
+    }
+
+    pub fn list_tracked_targets(
+        &self,
+        account_id: &str,
+    ) -> VaultResult<Vec<followers::TrackedTargetSummary>> {
+        let guard = self.db.lock().unwrap_or_else(|p| p.into_inner());
+        followers::list_tracked_targets(&guard, account_id)
+    }
+
+    pub fn list_tracked_target_events(
+        &self,
+        account_id: &str,
+        target_username: Option<&str>,
+        event_kind: Option<&str>,
+        limit: usize,
+    ) -> VaultResult<Vec<followers::TrackedTargetEvent>> {
+        let guard = self.db.lock().unwrap_or_else(|p| p.into_inner());
+        followers::list_tracked_target_events(&guard, account_id, target_username, event_kind, limit)
+    }
+
+    pub fn remove_tracked_target(
+        &self,
+        account_id: &str,
+        target_username: &str,
+    ) -> VaultResult<()> {
+        let guard = self.db.lock().unwrap_or_else(|p| p.into_inner());
+        followers::remove_tracked_target(&guard, account_id, target_username)
+    }
+
     pub fn retry_failed_unfollow_queue(&self, account_id: &str) -> VaultResult<usize> {
         let guard = self.db.lock().unwrap_or_else(|p| p.into_inner());
         followers::retry_failed_unfollow_queue(&guard, account_id)
@@ -528,5 +575,10 @@ impl Vault {
 
     pub fn notify(&self, kind: NotificationKind, title: &str, body: &str) -> DispatchOutcome {
         self.notifier.notify_simple(kind, title, body)
+    }
+
+    /// Selects the language used for privacy-masked notification text.
+    pub fn set_notification_language(&self, language: crate::core::config::Language) {
+        self.notifier.set_language(language);
     }
 }

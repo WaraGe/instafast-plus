@@ -10,6 +10,7 @@ pub mod crypto;
 pub mod i18n;
 pub mod instance;
 pub mod paths;
+pub mod updater;
 pub mod url_cleaner;
 
 pub use accounts::{
@@ -40,7 +41,9 @@ pub use crypto::{
     sha256_hex, validate_password, validate_pattern, validate_pin, vault_key_identity,
     verify_lock_secret,
 };
-pub use i18n::{detect_language_from_tag, detect_system_language, export_js_strings, t, t_opt};
+pub use i18n::{
+    detect_language_from_tag, detect_system_language, export_js_strings, t, t_opt, tr,
+};
 pub use instance::{AcquireOutcome, InstanceCommand, InstanceGuard, acquire, send_command};
 pub use paths::{AppPaths, ensure_private_dir, restrict_file_permissions};
 pub use url_cleaner::{

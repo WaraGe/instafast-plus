@@ -1,5 +1,7 @@
 //! Ctrl+K Command Palette overlay for fast keyboard navigation and quick toggles.
 
+use crate::core::config::Language;
+use crate::core::i18n::tr;
 use crate::ipc::{DrawerKind, IgSearchProfile, NavSection, UiAction};
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -18,113 +20,205 @@ struct PaletteCommand {
     action: UiAction,
 }
 
-fn default_commands() -> Vec<PaletteCommand> {
+fn default_commands(lang: Language) -> Vec<PaletteCommand> {
     vec![
         PaletteCommand {
-            title: "Ir para o Feed",
-            subtitle: "Navegação principal do Instagram",
-            keywords: "feed home inicio",
+            title: tr(lang, "Ir para o Feed", "Go to Feed"),
+            subtitle: tr(
+                lang,
+                "Navegação principal do Instagram",
+                "Instagram main navigation",
+            ),
+            keywords: "feed home inicio inicio",
             action: UiAction::Navigate(NavSection::Feed),
         },
         PaletteCommand {
-            title: "Ir para Stories",
-            subtitle: "Visualizar Stories (respeita Modo Fantasma)",
-            keywords: "stories historia",
+            title: tr(lang, "Ir para Stories", "Go to Stories"),
+            subtitle: tr(
+                lang,
+                "Visualizar Stories (respeita Modo Fantasma)",
+                "View Stories (respects Ghost Mode)",
+            ),
+            keywords: "stories historia story",
             action: UiAction::OpenStories,
         },
         PaletteCommand {
-            title: "Ir para Reels",
-            subtitle: "Assistir Reels com controles avançados",
-            keywords: "reels video",
+            title: tr(lang, "Ir para Reels", "Go to Reels"),
+            subtitle: tr(
+                lang,
+                "Assistir Reels com controles avançados",
+                "Watch Reels with advanced controls",
+            ),
+            keywords: "reels video videos",
             action: UiAction::Navigate(NavSection::Reels),
         },
         PaletteCommand {
-            title: "Ir para Direct",
-            subtitle: "Mensagens diretas e Anti-Delete",
-            keywords: "direct dm mensagens chat",
+            title: tr(lang, "Ir para Direct", "Go to Direct"),
+            subtitle: tr(
+                lang,
+                "Mensagens diretas e Anti-Delete",
+                "Direct messages and Anti-Delete",
+            ),
+            keywords: "direct dm mensagens chat messages",
             action: UiAction::Navigate(NavSection::Direct),
         },
         PaletteCommand {
-            title: "Ir para Perfil",
-            subtitle: "Abrir perfil e ferramentas de bio/avatar",
-            keywords: "perfil profile bio",
+            title: tr(lang, "Ir para Perfil", "Go to Profile"),
+            subtitle: tr(
+                lang,
+                "Abrir perfil e ferramentas de bio/avatar",
+                "Open profile and bio/avatar tools",
+            ),
+            keywords: "perfil profile bio avatar",
             action: UiAction::Navigate(NavSection::Profile),
         },
         PaletteCommand {
-            title: "Abrir Downloads",
-            subtitle: "Fila de downloads, mídias salvas e pasta de destino",
-            keywords: "downloads baixar midia pasta",
+            title: tr(lang, "Abrir Downloads", "Open Downloads"),
+            subtitle: tr(
+                lang,
+                "Fila de downloads, mídias salvas e pasta de destino",
+                "Download queue, saved media, and destination folder",
+            ),
+            keywords: "downloads baixar midia pasta download media folder",
             action: UiAction::OpenDrawer(DrawerKind::Downloads),
         },
         PaletteCommand {
-            title: "Abrir Cofre (Anti-Delete & View Once)",
-            subtitle: "Mensagens apagadas e mídias de visualização única capturadas",
-            keywords: "cofre vault anti delete view once apagadas",
+            title: tr(
+                lang,
+                "Abrir Cofre (Anti-Delete & View Once)",
+                "Open Vault (Anti-Delete & View Once)",
+            ),
+            subtitle: tr(
+                lang,
+                "Mensagens apagadas e mídias de visualização única capturadas",
+                "Deleted messages and captured view-once media",
+            ),
+            keywords: "cofre vault anti delete view once apagadas deleted",
             action: UiAction::OpenDrawer(DrawerKind::Vault),
         },
         PaletteCommand {
-            title: "Abrir Seguidores & Unfollow Tracker",
-            subtitle: "Quem deixou de seguir, Segue você e Não recíprocos",
-            keywords: "seguidores unfollow tracker nao reciprocos",
+            title: tr(
+                lang,
+                "Abrir Seguidores & Unfollow Tracker",
+                "Open Followers & Unfollow Tracker",
+            ),
+            subtitle: tr(
+                lang,
+                "Quem deixou de seguir, Segue você e Não recíprocos",
+                "Who unfollowed you, Follows you, and Non-reciprocal",
+            ),
+            keywords: "seguidores unfollow tracker nao reciprocos followers",
             action: UiAction::OpenDrawer(DrawerKind::Followers),
         },
         PaletteCommand {
-            title: "Verificar bloqueio ou perfil apagado",
-            subtitle: "Descubra se alguém te bloqueou ou desativou/apagou a conta",
-            keywords: "bloqueio bloqueou block apagou desativou derrubado banido",
+            title: tr(
+                lang,
+                "Verificar bloqueio ou perfil apagado",
+                "Check block or deleted profile",
+            ),
+            subtitle: tr(
+                lang,
+                "Descubra se alguém te bloqueou ou desativou/apagou a conta",
+                "Find out whether someone blocked you or deactivated/deleted their account",
+            ),
+            keywords: "bloqueio bloqueou block apagou desativou derrubado banido blocked deactivated deleted banned",
             action: UiAction::OpenBlockChecker,
         },
         PaletteCommand {
-            title: "Gerenciar Contas",
-            subtitle: "Alternar, adicionar ou remover perfis isolados",
-            keywords: "contas accounts multi login perfil",
+            title: tr(lang, "Gerenciar Contas", "Manage Accounts"),
+            subtitle: tr(
+                lang,
+                "Alternar, adicionar ou remover perfis isolados",
+                "Switch, add, or remove isolated profiles",
+            ),
+            keywords: "contas accounts multi login perfil profile",
             action: UiAction::OpenDrawer(DrawerKind::Accounts),
         },
         PaletteCommand {
-            title: "Sair da conta (Deslogar)",
-            subtitle: "Encerra a sessão atual do Instagram e abre a tela de login",
-            keywords: "sair deslogar logout desconectar sessao login conta",
+            title: tr(lang, "Sair da conta (Deslogar)", "Log out of account"),
+            subtitle: tr(
+                lang,
+                "Encerra a sessão atual do Instagram e abre a tela de login",
+                "Ends the current Instagram session and opens the login screen",
+            ),
+            keywords: "sair deslogar logout desconectar sessao login conta account",
             action: UiAction::LogoutActiveAccount,
         },
         PaletteCommand {
-            title: "Abrir Configurações",
-            subtitle: "Todos os 8 grupos de recursos do InstaFast Plus",
+            title: tr(lang, "Abrir Configurações", "Open Settings"),
+            subtitle: tr(
+                lang,
+                "Todos os 8 grupos de recursos do InstaFast Plus",
+                "All 8 feature groups of InstaFast Plus",
+            ),
             keywords: "configuracoes settings ajustes mods",
             action: UiAction::OpenDrawer(DrawerKind::Settings),
         },
         PaletteCommand {
-            title: "Alternar Modo Fantasma",
-            subtitle: "Ativa/desativa Ghost Story, Direct, Live e Anti-Digitando",
-            keywords: "fantasma ghost privacidade invisivel",
+            title: tr(lang, "Alternar Modo Fantasma", "Toggle Ghost Mode"),
+            subtitle: tr(
+                lang,
+                "Ativa/desativa Ghost Story, Direct, Live e Anti-Digitando",
+                "Enable/disable Ghost Story, Direct, Live, and Anti-Typing",
+            ),
+            keywords: "fantasma ghost privacidade invisivel privacy invisible",
             action: UiAction::ToggleGhostAll,
         },
         PaletteCommand {
-            title: "Alternar Tema (Escuro / Claro)",
-            subtitle: "Alterna entre Instagram Dark e Instagram Light",
+            title: tr(
+                lang,
+                "Alternar Tema (Escuro / Claro)",
+                "Toggle Theme (Dark / Light)",
+            ),
+            subtitle: tr(
+                lang,
+                "Alterna entre Instagram Dark e Instagram Light",
+                "Switches between Instagram Dark and Instagram Light",
+            ),
             keywords: "tema theme escuro claro dark light",
             action: UiAction::ToggleTheme,
         },
         PaletteCommand {
-            title: "Bloquear Aplicativo",
-            subtitle: "Ativa a tela de bloqueio imediatamente",
-            keywords: "bloquear lock senha pin biometria",
+            title: tr(lang, "Bloquear Aplicativo", "Lock Application"),
+            subtitle: tr(
+                lang,
+                "Ativa a tela de bloqueio imediatamente",
+                "Activates the lock screen immediately",
+            ),
+            keywords: "bloquear lock senha pin password biometria biometrics",
             action: UiAction::LockApp,
         },
         PaletteCommand {
-            title: "Recarregar Página",
-            subtitle: "Recarrega o WebView do Instagram",
+            title: tr(lang, "Recarregar Página", "Reload Page"),
+            subtitle: tr(
+                lang,
+                "Recarrega o WebView do Instagram",
+                "Reloads the Instagram WebView",
+            ),
             keywords: "recarregar reload refresh",
             action: UiAction::ReloadWebView,
         },
         PaletteCommand {
-            title: "Limpar Cache do WebView",
-            subtitle: "Remove cache em disco e memória da conta ativa",
+            title: tr(lang, "Limpar Cache do WebView", "Clear WebView Cache"),
+            subtitle: tr(
+                lang,
+                "Remove cache em disco e memória da conta ativa",
+                "Removes disk and memory cache for the active account",
+            ),
             keywords: "cache limpar clear",
             action: UiAction::ClearCache,
         },
         PaletteCommand {
-            title: "Abrir DevTools (Inspetor WebKit)",
-            subtitle: "Inspecionar DOM, rede e scripts injetados",
+            title: tr(
+                lang,
+                "Abrir DevTools (Inspetor WebKit)",
+                "Open DevTools (WebKit Inspector)",
+            ),
+            subtitle: tr(
+                lang,
+                "Inspecionar DOM, rede e scripts injetados",
+                "Inspect DOM, network, and injected scripts",
+            ),
             keywords: "devtools inspector debug",
             action: UiAction::OpenDevTools,
         },
@@ -149,10 +243,11 @@ pub struct CommandPalette {
     search_seq: Rc<Cell<u64>>,
     active_request_id: Rc<RefCell<String>>,
     last_profiles: Rc<RefCell<ProfileSearchState>>,
+    lang: Language,
 }
 
 impl CommandPalette {
-    pub fn build(action_tx: async_channel::Sender<UiAction>) -> Self {
+    pub fn build(action_tx: async_channel::Sender<UiAction>, lang: Language) -> Self {
         let backdrop = GtkBox::new(Orientation::Vertical, 0);
         backdrop.add_css_class("if-modal-backdrop");
         backdrop.set_hexpand(true);
@@ -169,7 +264,11 @@ impl CommandPalette {
         card.set_width_request(540);
 
         let header = GtkBox::new(Orientation::Horizontal, 8);
-        let title = Label::new(Some("Buscar comandos e perfis (Ctrl+K)"));
+        let title = Label::new(Some(tr(
+            lang,
+            "Buscar comandos e perfis (Ctrl+K)",
+            "Search commands and profiles (Ctrl+K)",
+        )));
         title.add_css_class("if-drawer-title");
         title.set_hexpand(true);
         title.set_halign(Align::Start);
@@ -181,7 +280,11 @@ impl CommandPalette {
         card.append(&header);
 
         let entry = Entry::new();
-        entry.set_placeholder_text(Some("Digite um comando ou @perfil do Instagram..."));
+        entry.set_placeholder_text(Some(tr(
+            lang,
+            "Digite um comando ou @perfil do Instagram...",
+            "Type a command or @Instagram profile...",
+        )));
         entry.add_css_class("if-search-entry");
         card.append(&entry);
 
@@ -212,6 +315,7 @@ impl CommandPalette {
             search_seq,
             active_request_id,
             last_profiles,
+            lang,
         };
 
         // Close button
@@ -384,7 +488,7 @@ impl CommandPalette {
         let cleaned_handle = q.trim_start_matches('@');
         let mut cmd_matches = 0usize;
 
-        for cmd in default_commands() {
+        for cmd in default_commands(self.lang) {
             let haystack = format!(
                 "{} {} {}",
                 cmd.title.to_ascii_lowercase(),
@@ -431,7 +535,11 @@ impl CommandPalette {
 
             if same_query && (loading || !profiles.is_empty() || err.is_some() || cmd_matches == 0)
             {
-                let sec_lbl = Label::new(Some("Perfis do Instagram"));
+                let sec_lbl = Label::new(Some(tr(
+                    self.lang,
+                    "Perfis do Instagram",
+                    "Instagram profiles",
+                )));
                 sec_lbl.add_css_class("if-section-title");
                 sec_lbl.set_halign(Align::Start);
                 sec_lbl.set_margin_top(6);
@@ -445,7 +553,11 @@ impl CommandPalette {
                 actions.push(None);
 
                 if loading {
-                    let lbl = Label::new(Some("Buscando perfis no Instagram..."));
+                    let lbl = Label::new(Some(tr(
+                        self.lang,
+                        "Buscando perfis no Instagram...",
+                        "Searching Instagram profiles...",
+                    )));
                     lbl.add_css_class("if-muted-label");
                     lbl.set_halign(Align::Start);
                     lbl.set_margin_top(6);
@@ -475,7 +587,11 @@ impl CommandPalette {
                         title.set_halign(Align::Start);
 
                         let sub_text = if prof.full_name.trim().is_empty() {
-                            format!("Abrir perfil instagram.com/{}/", prof.username)
+                            format!(
+                                "{} instagram.com/{}/",
+                                tr(self.lang, "Abrir perfil", "Open profile"),
+                                prof.username
+                            )
                         } else {
                             prof.full_name.clone()
                         };
@@ -496,7 +612,14 @@ impl CommandPalette {
                     }
                 } else {
                     let msg = err.unwrap_or_else(|| {
-                        format!("Nenhum perfil encontrado para \"@{cleaned_handle}\".")
+                        format!(
+                            "{} \"@{cleaned_handle}\".",
+                            tr(
+                                self.lang,
+                                "Nenhum perfil encontrado para",
+                                "No profile found for",
+                            )
+                        )
                     });
                     let lbl = Label::new(Some(&msg));
                     lbl.add_css_class("if-muted-label");
@@ -522,13 +645,16 @@ impl CommandPalette {
                         direct_box.set_margin_start(10);
                         direct_box.set_margin_end(10);
 
-                        let title =
-                            Label::new(Some(&format!("Ir direto para @{cleaned_handle}")));
+                        let title = Label::new(Some(&format!(
+                            "{} @{cleaned_handle}",
+                            tr(self.lang, "Ir direto para", "Go directly to")
+                        )));
                         title.add_css_class("if-palette-item-title");
                         title.set_halign(Align::Start);
 
                         let sub = Label::new(Some(&format!(
-                            "Abrir https://www.instagram.com/{cleaned_handle}/"
+                            "{} https://www.instagram.com/{cleaned_handle}/",
+                            tr(self.lang, "Abrir", "Open")
                         )));
                         sub.add_css_class("if-muted-label");
                         sub.set_halign(Align::Start);

@@ -6,6 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
+use crate::core::config::Language;
+use crate::core::i18n::tr;
+
 #[cfg(all(unix, not(target_os = "macos")))]
 use notify_rust::Hint;
 use notify_rust::{Notification, Timeout};
@@ -58,6 +61,7 @@ pub struct NotificationPrivacy {
     pub hide_sender: bool,
     pub hide_preview: bool,
     pub mute_sound: bool,
+    pub language: Language,
 }
 
 impl Default for NotificationPrivacy {
@@ -67,6 +71,7 @@ impl Default for NotificationPrivacy {
             hide_sender: false,
             hide_preview: false,
             mute_sound: false,
+            language: Language::PtBr,
         }
     }
 }
@@ -120,14 +125,15 @@ pub fn format_notification(
     let category = input.kind.freedesktop_category();
     let suppress_sound = privacy.mute_sound;
 
+    let lang = privacy.language;
     if is_locked {
         let locked_body = match input.kind {
-            NotificationKind::DirectMessage => "Nova mensagem",
-            NotificationKind::AntiDelete => "Mensagem preservada no Cofre",
-            NotificationKind::ViewOnceCaptured => "Mídia de visualização única salva",
-            NotificationKind::DownloadComplete => "Download concluído",
-            NotificationKind::UnfollowDetected => "Atualização de seguidores",
-            NotificationKind::System => "Nova notificação",
+            NotificationKind::DirectMessage => "새 메시지",
+            NotificationKind::AntiDelete => "보관함에 메시지를 보존했습니다",
+            NotificationKind::ViewOnceCaptured => "1회 보기 미디어를 저장했습니다",
+            NotificationKind::DownloadComplete => "다운로드 완료",
+            NotificationKind::UnfollowDetected => "팔로워 업데이트",
+            NotificationKind::System => "새 알림",
         };
         return FormattedNotification {
             title: APP_NOTIFICATION_NAME.to_string(),
@@ -148,12 +154,12 @@ pub fn format_notification(
     };
 
     let hidden_body = match input.kind {
-        NotificationKind::DirectMessage => "Nova mensagem no Direct",
-        NotificationKind::AntiDelete => "Mensagem apagada preservada",
-        NotificationKind::ViewOnceCaptured => "Mídia temporária arquivada",
-        NotificationKind::DownloadComplete => "Download concluído",
-        NotificationKind::UnfollowDetected => "Alguém deixou de seguir você",
-        NotificationKind::System => "Nova notificação",
+        NotificationKind::DirectMessage => "다이렉트 새 메시지",
+        NotificationKind::AntiDelete => "삭제된 메시지를 보존했습니다",
+        NotificationKind::ViewOnceCaptured => "임시 미디어를 보관했습니다",
+        NotificationKind::DownloadComplete => "다운로드 완료",
+        NotificationKind::UnfollowDetected => "누군가 회원님을 언팔로우했습니다",
+        NotificationKind::System => "새 알림",
     };
 
     let body = if privacy.hide_preview || body_clean.is_empty() {
@@ -176,6 +182,7 @@ pub struct Notifier {
     throttle_window: RwLock<Duration>,
     dry_run: AtomicBool,
     recent_log: Mutex<Vec<FormattedNotification>>,
+    language: RwLock<Language>,
 }
 
 impl Default for Notifier {
@@ -195,7 +202,19 @@ impl Notifier {
             throttle_window: RwLock::new(window),
             dry_run: AtomicBool::new(false),
             recent_log: Mutex::new(Vec::new()),
+            language: RwLock::new(Language::PtBr),
         }
+    }
+
+    /// Sets the language used for privacy-masked notification text.
+    pub fn set_language(&self, language: Language) {
+        if let Ok(mut guard) = self.language.write() {
+            *guard = language;
+        }
+    }
+
+    fn language(&self) -> Language {
+        self.language.read().map(|g| *g).unwrap_or(Language::PtBr)
     }
 
     /// Enables dry-run mode (records formatted notifications without invoking D-Bus).
@@ -276,7 +295,9 @@ impl Notifier {
             map.insert(key, now);
         }
 
-        let formatted = format_notification(input, privacy, is_locked);
+        let mut effective_privacy = privacy.clone();
+        effective_privacy.language = self.language();
+        let formatted = format_notification(input, &effective_privacy, is_locked);
         self.record_recent(formatted.clone());
 
         if !self.dry_run.load(Ordering::Relaxed) {
@@ -371,6 +392,7 @@ mod tests {
                 hide_sender: true,
                 hide_preview: true,
                 mute_sound: true,
+                ..Default::default()
             },
             false,
         );

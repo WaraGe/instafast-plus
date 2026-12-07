@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="ko">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>InstaFast Plus</title>
@@ -19,7 +19,7 @@
     --danger: #ff4d6d;
     --ig-grad: linear-gradient(45deg, #833ab4 0%, #c13584 25%, #e1306c 50%, #f77737 75%, #fcaf45 100%);
     color-scheme: dark;
-    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "맑은 고딕", "Noto Sans KR", Roboto, sans-serif;
   }
   body.light {
     --bg: #ffffff;
@@ -256,7 +256,7 @@
   </button>
 
   <div class="if-rail-spacer"></div>
-  <span class="if-rail-counter">0 ads</span>
+  <span class="if-rail-counter" data-label="광고 0개|0 ads">광고 0개</span>
 
   <button type="button" class="if-rail-btn" id="rail-ghost-btn" data-action="toggle_ghost" data-tip="Modo Fantasma|Ghost Mode">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.2c-4.2 0-7.2 3.1-7.2 7.4v9.6l2.4-1.8 2.4 1.8 2.4-1.8 2.4 1.8 2.4-1.8 2.4 1.8v-9.6c0-4.3-3-7.4-7.2-7.4Z"/><circle cx="9.6" cy="10.5" r="1" fill="currentColor" stroke="none"/><circle cx="14.4" cy="10.5" r="1" fill="currentColor" stroke="none"/></svg>
@@ -295,7 +295,7 @@
   </button>
 
   <div class="if-right-group">
-    <span id="demo-pill" class="if-demo-pill" hidden>DEMO</span>
+    <span id="demo-pill" class="if-demo-pill" data-label="데모|DEMO" hidden></span>
     <span id="recent-dl" class="if-recent-dl" hidden>
       <span id="recent-dl-name" class="if-recent-dl-name"></span>
       <button type="button" id="recent-dl-open" class="if-mini-btn primary" data-label="Abrir conteúdo|Open file"></button>
@@ -388,10 +388,25 @@
         <form id="block-check-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <input name="username" placeholder="@username" maxlength="64" required style="flex:1;min-width:180px;">
           <button class="if-btn primary" data-label="Verificar|Check"></button>
+          <button type="button" id="view-anon-btn" class="if-btn" data-label="Ver sem login|View anonymously"></button>
         </form>
         <div id="block-verdict-box" hidden style="padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-top:6px;">
           <strong id="block-verdict-title" style="display:block;margin-bottom:4px;"></strong>
           <p id="block-verdict-detail" style="font-size:13px;white-space:pre-line;color:var(--text-2);"></p>
+        </div>
+        <p id="anon-profile-status" hidden style="font-size:13px;color:var(--text-2);margin-top:6px;"></p>
+        <div id="anon-profile-box" hidden style="padding:12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-top:6px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;gap:10px;align-items:center;">
+            <img id="anon-profile-avatar" hidden alt="" style="width:48px;height:48px;border-radius:50%;object-fit:cover;">
+            <div style="flex:1;min-width:0;">
+              <strong id="anon-profile-name" style="display:block;"></strong>
+              <span id="anon-profile-counts" style="font-size:12px;color:var(--text-2);"></span>
+            </div>
+            <button type="button" id="anon-profile-open" class="if-mini-btn primary" data-label="Abrir no navegador|Open in browser"></button>
+          </div>
+          <p id="anon-profile-bio" hidden style="font-size:13px;white-space:pre-line;"></p>
+          <p id="anon-profile-note" hidden style="font-size:12px;color:var(--text-2);"></p>
+          <ul id="anon-profile-posts"></ul>
         </div>
       </section>
       <section class="if-sec">
@@ -408,6 +423,26 @@
       <section class="if-sec">
         <h2 data-label="Mudanças no histórico local|Changes in local history"></h2>
         <ul id="follower-events"></ul>
+      </section>
+      <section class="if-sec">
+        <h2 data-label="Rastrear perfil específico|Track specific user"></h2>
+        <form id="target-track-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input name="target_username" placeholder="@username" maxlength="64" required style="flex:1;min-width:180px;">
+          <button class="if-btn primary" data-label="Rastrear e sincronizar|Track &amp; Sync"></button>
+          <button type="button" class="if-btn" data-action="cancel_target_followers_sync" data-label="Cancelar|Cancel"></button>
+        </form>
+        <p id="target-sync-status" style="color:var(--text-2);font-size:13px;margin-top:6px;"></p>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
+          <select id="target-event-filter" style="flex:1;">
+            <option value="all" data-label="Todos os eventos|All events"></option>
+            <option value="unfollowed_target" data-label="Pararam de seguir o perfil|Unfollowed them"></option>
+            <option value="new_follower" data-label="Começaram a seguir o perfil|Started following them"></option>
+            <option value="target_unfollowed" data-label="Perfil parou de seguir|They unfollowed"></option>
+            <option value="target_followed" data-label="Perfil começou a seguir|They followed"></option>
+          </select>
+        </div>
+        <ul id="tracked-targets-list"></ul>
+        <ul id="tracked-target-events-list"></ul>
       </section>
     </section>
 
@@ -456,11 +491,35 @@
       </section>
     </section>
 
+    <section id="update-modal" hidden>
+      <div class="if-card-head">
+        <h1 data-label="Atualização disponível|Update available"></h1>
+        <button type="button" class="if-btn" data-action="dismiss_update" data-label="Depois|Later"></button>
+      </div>
+      <p id="update-version" style="font-weight:600;"></p>
+      <p id="update-notes" style="color:var(--text-2);font-size:13px;white-space:pre-line;"></p>
+      <p id="update-status" style="color:var(--accent);font-size:13px;" hidden></p>
+      <p id="update-error" style="color:var(--danger);font-size:13px;" hidden></p>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">
+        <button type="button" id="update-later-btn" class="if-btn" data-action="dismiss_update" data-label="Depois|Later"></button>
+        <button type="button" id="update-install-btn" class="if-btn primary" data-action="install_update" data-label="Baixar e instalar|Download & Install"></button>
+      </div>
+    </section>
+
     <div id="settings" hidden>
       <div class="if-card-head">
         <h1 data-label="Configurações|Settings"></h1>
         <button type="button" class="if-btn" data-action="done" data-label="Fechar|Close"></button>
       </div>
+      <section class="if-sec">
+        <h2 data-label="Idioma|Language"></h2>
+        <label><span data-label="Idioma da interface|Interface language"></span>
+          <select id="language-select">
+            <option value="en">English</option>
+            <option value="pt-BR">Português (Brasil)</option>
+          </select>
+        </label>
+      </section>
       <section id="privacy-section" class="if-sec">
         <h2 data-label="Modo fantasma e anúncios|Ghost Mode and ads"></h2>
         <p id="safe-mode" data-label="Modo seguro ativo. Reinicie sem --safe-mode para aplicar estes filtros.|Safe mode is active. Restart without --safe-mode to apply these filters." hidden></p>
@@ -557,6 +616,7 @@
 
 <script>
   const el = id => document.getElementById(id);
+  const koLabels = {"Home (Feed)":"홈(피드)","Direct (Messages)":"다이렉트(메시지)","Stories":"스토리","Search":"검색","Notifications":"알림","Followers & Unfollow Tracker":"팔로워 및 언팔로우 추적기","Downloads":"다운로드","My Profile":"내 프로필","Isolated Accounts":"분리된 계정","Ghost Mode":"고스트 모드","Toggle theme":"테마 전환","Lock":"잠금","Settings":"설정","Vault (Anti-Delete & View-Once)":"보관함(메시지 삭제 방지 및 1회 보기)","Back":"뒤로","Forward":"앞으로","Reload":"새로고침","Search profiles or commands...":"프로필 또는 명령 검색...","Open file":"파일 열기","Open folder":"폴더 열기","Send read receipt":"읽음 표시 보내기","Toggle Ghost Mode":"고스트 모드 전환","Manage isolated accounts":"분리된 계정 관리","Unlock InstaFast Plus":"InstaFast Plus 잠금 해제","Enter nodes 0–8 separated by hyphens.":"0~8 사이 숫자를 하이픈(-)으로 구분해 입력하세요.","Unlock":"잠금 해제","Close":"닫기","Extract MP3 audio":"MP3 오디오 추출","Combine video and audio":"동영상과 오디오 합치기","Vault":"보관함","Preserved deleted messages (Anti-Delete)":"보존된 삭제 메시지(메시지 삭제 방지)","View-Once captures":"1회 보기 저장 항목","Encrypted preferences backup":"암호화된 설정 백업","Backup password":"백업 비밀번호","Confirm password":"비밀번호 확인","Export preferences":"설정 내보내기","Choose backup and import preferences":"백업 파일 선택 및 설정 가져오기","Live sync":"실시간 동기화","Cancel sync":"동기화 취소","Import Instagram JSON":"Instagram JSON 가져오기","Check block or deleted account":"차단 또는 삭제된 계정 확인","Check":"확인","Not following back":"맞팔하지 않는 계정","Batch unfollow (20)":"일괄 언팔로우(20개)","Pause":"일시 중지","Resume":"재개","Stop":"중지","Changes in local history":"로컬 기록 변경 사항","Search profiles and commands (Ctrl+K)":"프로필 및 명령 검색(Ctrl+K)","Search Instagram @username":"Instagram @사용자 이름 검색","Open profile":"프로필 열기","Home":"홈","Explore":"탐색","Block checker":"차단 확인","Log out":"로그아웃","Active profile":"활성 프로필","Remove profile":"프로필 삭제","New profile name":"새 프로필 이름","Add profile":"프로필 추가","Ghost Mode and ads":"고스트 모드 및 광고","Safe mode is active. Restart without --safe-mode to apply these filters.":"안전 모드가 활성화되어 있습니다. 필터를 적용하려면 --safe-mode 옵션 없이 다시 시작하세요.","Hide story views":"스토리 조회 기록 숨기기","Hide live presence":"라이브 참여 상태 숨기기","Suppress Direct read receipts":"다이렉트 읽음 표시 차단","Allow manual read receipts":"읽음 표시 수동 전송 허용","Include available Story audio":"스토리에서 사용 가능한 오디오 포함","Hide typing":"입력 중 표시 숨기기","Hide online status":"온라인 상태 숨기기","Hide last activity":"최근 활동 시간 숨기기","Filter feed ads":"피드 광고 필터링","Filter story ads":"스토리 광고 필터링","Filter Reel ads":"릴스 광고 필터링","Filter shopping ads":"쇼핑 광고 필터링","Hide sponsored posts":"스폰서 게시물 숨기기","Save filters":"필터 저장","Conversation protection":"대화 보호","Direct thread URL or ID":"다이렉트 대화 URL 또는 ID","Action":"작업","Open with credential":"인증 정보로 열기","Hide conversation":"대화 숨기기","Lock conversation":"대화 잠그기","Remove protection":"보호 해제","Credential to open or change a protected conversation":"보호된 대화를 열거나 변경하기 위한 인증 정보","Apply":"적용","Separate password for conversations":"대화 전용 비밀번호","Current credential (if configured)":"현재 인증 정보(설정된 경우)","New password":"새 비밀번호","Save password":"비밀번호 저장","App Lock":"앱 잠금","Current credential":"현재 인증 정보","Method":"방식","Password":"비밀번호","New credential":"새 인증 정보","Confirm credential":"인증 정보 확인","Lock after minutes of inactivity (0 for manual)":"비활성 상태 후 잠금 시간(분, 0은 수동 잠금)","Save App Lock":"앱 잠금 저장","Disable App Lock":"앱 잠금 해제","Tray":"시스템 트레이","Hide on window close":"창을 닫을 때 트레이로 최소화","Start in the tray":"트레이에서 시작","Save tray settings":"트레이 설정 저장"};
   const send = (action, fields = {}) => window.ipc.postMessage(JSON.stringify({ action, ...fields }));
   const form = (id, action, transform = data => data) => {
     el(id).addEventListener('submit', event => {
@@ -582,6 +642,11 @@
   });
   form('profile', 'open_profile');
   form('block-check-form', 'check_block_status');
+  el('view-anon-btn').onclick = () => {
+    const username = el('block-check-form').elements.username.value.trim();
+    if (username) send('view_profile_anonymously', { username });
+  };
+  form('target-track-form', 'sync_target_followers');
   form('export-prefs', 'export_preferences');
   form('import-prefs', 'import_preferences');
   form('unlock', 'unlock');
@@ -602,6 +667,7 @@
     options: Object.fromEntries(Array.from(el('privacy').querySelectorAll('input')).map(input => [input.name, input.checked]))
   }));
   form('tray', 'tray_settings', data => ({ close_to_tray: !!data.close, start_minimized_to_tray: !!data.start }));
+  el('language-select').onchange = event => send('set_language', { language: event.target.value });
   el('disable').onclick = () => {
     const current = el('lock-settings').elements.current;
     send('disable_lock', { current: current.value });
@@ -610,23 +676,47 @@
   let previous;
   function render(state) {
     const english = state.lang === 'en';
+    const korean = state.lang === 'ko';
+    const localized = raw => { const parts = raw.split('|'); return korean ? (koLabels[parts[1]] || parts[0]) : (parts[Number(english)] || parts[0]); };
+  const koRuntime = {"Sessão encerrada. Faça login novamente.":"세션이 종료되었습니다. 다시 로그인하세요.","Sincronizando seguidores e seguindo...":"팔로워 및 팔로잉 목록 동기화 중...","Sincronização cancelada.":"동기화가 취소되었습니다.","Nenhuma conta não recíproca na fila.":"대기열에 맞팔하지 않는 계정이 없습니다.","Executando consulta autenticada e verificação pública...":"로그인된 계정 조회 및 공개 정보 확인 중...","Nome de usuário inválido.":"사용자 이름이 올바르지 않습니다.","Defina uma credencial por conversa ou remova a proteção das conversas antes de desativar o App Lock.":"앱 잠금을 해제하기 전에 대화별 인증 정보를 설정하거나 대화 보호를 해제하세요.","Nenhum perfil de conta.":"계정 프로필이 없습니다.","Download concluído":"다운로드 완료","Não foi possível abrir o Instagram na WebView nativa.":"내장 WebView에서 Instagram을 열 수 없습니다.","Ative a confirmação manual de leitura no Modo Fantasma do Direct.":"다이렉트 고스트 모드에서 읽음 표시 수동 전송을 활성화하세요.","Desbloqueie a conversa primeiro.":"먼저 대화 잠금을 해제하세요.","Selecionar todos os arquivos de seguidores":"팔로워 데이터 파일 모두 선택","Selecionar arquivo de contas seguidas":"팔로잉 데이터 파일 선택","Selecione de 1 a 20 arquivos.":"파일을 1~20개 선택하세요.","Escolha um novo arquivo de backup.":"새 백업 파일을 선택하세요.","Diretório de backup inválido.":"백업 폴더가 올바르지 않습니다.","Aguarde antes de tentar novamente.":"다시 시도하기 전에 잠시 기다리세요.","Download não encontrado.":"다운로드 항목을 찾을 수 없습니다.","Abra um post, Reel ou Story para salvar a mídia exibida.":"미디어를 저장하려면 게시물, 릴스 또는 스토리를 여세요.","Nenhuma mídia disponível neste conteúdo.":"이 콘텐츠에 저장할 수 있는 미디어가 없습니다.","Instale o FFmpeg ou defina INSTAFAST_FFMPEG para processar mídia.":"미디어를 처리하려면 FFmpeg를 설치하거나 INSTAFAST_FFMPEG 경로를 지정하세요.","Escolher vídeo":"동영상 선택","Escolher mídia":"미디어 선택","Salvar mídia":"미디어 저장","Escolher áudio":"오디오 선택","Áudio":"오디오","Arquivo de mídia":"미디어 파일","Escolha um novo arquivo de saída.":"새 출력 파일을 선택하세요.","Diretório de saída inválido.":"출력 폴더가 올바르지 않습니다.","Copiado para a área de transferência.":"클립보드에 복사했습니다.","Sincronização incompleta.":"동기화가 완료되지 않았습니다.","Seguidores: ":"팔로워: ","Seguindo: ":"팔로잉: ","Nova mensagem":"새 메시지","Mensagem preservada no Cofre":"보관함에 메시지를 보존했습니다","Mídia de visualização única salva":"1회 보기 미디어를 저장했습니다","Atualização de seguidores":"팔로워 업데이트","Nova notificação":"새 알림","Nova mensagem no Direct":"다이렉트 새 메시지","Mensagem apagada preservada":"삭제된 메시지를 보존했습니다","Mídia temporária arquivada":"임시 미디어를 보관했습니다","Alguém deixou de seguir você":"누군가 회원님을 언팔로우했습니다"};
+  const translateRuntime = value => {
+    if (!korean || !value) return value || '';
+    for (const [source, translated] of Object.entries(koRuntime)) {
+      if (value.startsWith(source)) return translated + value.slice(source.length);
+    }
+    return value;
+  };
     document.documentElement.lang = state.lang;
     document.body.classList.toggle('light', state.darkTheme === false);
     document.querySelectorAll('[data-label]').forEach(node => {
-      node.textContent = node.dataset.label.split('|')[Number(english)];
+      node.textContent = localized(node.dataset.label);
     });
     document.querySelectorAll('[data-tip]').forEach(node => {
-      node.title = node.dataset.tip.split('|')[Number(english)];
+      node.title = localized(node.dataset.tip);
     });
+    const showUpdate = !!state.updateModal && !state.locked;
     document.querySelector('main.if-overlay').hidden = !state.panel;
     el('unlock').hidden = !state.locked;
-    el('settings').hidden = !state.panel || state.locked || state.downloadsOpen || !!state.auxPanel;
+    el('update-modal').hidden = !showUpdate;
+    if (showUpdate) {
+      const u = state.updateModal;
+      el('update-version').textContent = (english ? 'New version: v' : 'Nova versão: v') + u.current + ' → v' + u.latest;
+      el('update-notes').textContent = (u.notes || '').split('\n').slice(0, 5).join('\n');
+      el('update-status').hidden = !u.installing;
+      el('update-status').textContent = english ? 'Downloading and installing update...' : 'Baixando e instalando atualização...';
+      el('update-error').hidden = !u.error;
+      el('update-error').textContent = u.error || '';
+      el('update-later-btn').disabled = !!u.installing;
+      el('update-install-btn').disabled = !!u.installing;
+    }
+    el('settings').hidden = !state.panel || state.locked || showUpdate || state.downloadsOpen || !!state.auxPanel;
+    el('language-select').value = state.lang;
     el('mark-read').hidden = !state.manualRead;
     el('demo-pill').hidden = !state.demo;
     el('ghost-btn').classList.toggle('ghost-on', !!state.ghostActive);
     el('rail-ghost-btn').classList.toggle('active', !!state.ghostActive);
-    el('ghost-top-lbl').textContent = state.ghostActive ? (english ? 'Ghost' : 'Fantasma') : 'Normal';
-    el('account-pill-lbl').textContent = state.activeLabel || (english ? 'Primary' : 'Principal');
+    el('ghost-top-lbl').textContent = state.ghostActive ? (korean ? '고스트' : (english ? 'Ghost' : 'Fantasma')) : (korean ? '일반' : 'Normal');
+    el('account-pill-lbl').textContent = state.activeLabel || (korean ? '기본 계정' : (english ? 'Primary' : 'Principal'));
     el('rail-lock-btn').hidden = !state.lockEnabled;
     if (state.recentDownload) {
       el('recent-dl').hidden = false;
@@ -637,14 +727,14 @@
       el('recent-dl').hidden = true;
     }
     for (const name of ['vault', 'followers', 'palette', 'accounts']) {
-      el(name + '-panel').hidden = !state.panel || state.locked || state.auxPanel !== name;
+      el(name + '-panel').hidden = !state.panel || state.locked || showUpdate || state.auxPanel !== name;
     }
     if (state.vault) {
       el('cipher').textContent = state.vault.cipher ? 'SQLCipher ' + state.vault.cipher : 'SQLCipher';
-      el('vault-records').textContent = (english ? 'Existing archive records: ' : 'Registros no arquivo: ') + (state.vault.records ?? '—');
+      el('vault-records').textContent = (korean ? '기존 보관 기록: ' : (english ? 'Existing archive records: ' : 'Registros no arquivo: ')) + (state.vault.records ?? '—');
       const delItems = (state.vault.deleted || []).map(m => {
         const li = document.createElement('li');
-        li.textContent = (m.sender || '?') + ': ' + (m.text || (m.media_url ? '[Media]' : ''));
+        li.textContent = (m.sender || '?') + ': ' + (m.text || (m.media_url ? (korean ? '[미디어]' : '[Media]') : ''));
         return li;
       });
       el('vault-deleted-list').replaceChildren(...delItems);
@@ -657,7 +747,7 @@
           const openBtn = document.createElement('button');
           openBtn.type = 'button';
           openBtn.className = 'if-mini-btn';
-          openBtn.textContent = english ? 'Open' : 'Abrir';
+          openBtn.textContent = korean ? '열기' : (english ? 'Open' : 'Abrir');
           openBtn.onclick = () => send('open_file', { path: v.local_path });
           li.append(openBtn);
         }
@@ -668,19 +758,54 @@
     if (state.followers) {
       const counts = state.followers.overview || {};
       el('follower-counts').textContent = [
-        [english ? 'Followers' : 'Seguidores', counts.followers_count],
-        [english ? 'Following' : 'Seguindo', counts.following_count],
-        [english ? 'Non-reciprocal' : 'Não recíprocos', counts.non_reciprocal_count]
+        [korean ? '팔로워' : (english ? 'Followers' : 'Seguidores'), counts.followers_count],
+        [korean ? '팔로잉' : (english ? 'Following' : 'Seguindo'), counts.following_count],
+        [korean ? '맞팔하지 않음' : (english ? 'Non-reciprocal' : 'Não recíprocos'), counts.non_reciprocal_count]
       ].map(([label, count]) => label + ' · ' + (count ?? '—')).join('   ');
-      el('follower-sync-status').textContent = state.followers.syncStatus || '';
-      el('unfollow-status').textContent = state.followers.unfollowStatus || '';
+      el('follower-sync-status').textContent = translateRuntime(state.followers.syncStatus);
+      el('unfollow-status').textContent = translateRuntime(state.followers.unfollowStatus);
       if (state.followers.blockVerdict) {
         el('block-verdict-box').hidden = false;
-        el('block-verdict-title').textContent = state.followers.blockVerdict.title;
+        el('block-verdict-title').textContent = translateRuntime(state.followers.blockVerdict.title);
         el('block-verdict-title').style.color = state.followers.blockVerdict.alert ? '#ff4d6d' : 'var(--text)';
-        el('block-verdict-detail').textContent = state.followers.blockVerdict.detail;
+        el('block-verdict-detail').textContent = translateRuntime(state.followers.blockVerdict.detail);
       } else {
         el('block-verdict-box').hidden = true;
+      }
+      el('anon-profile-status').hidden = !state.followers.anonymousProfileStatus;
+      el('anon-profile-status').textContent = state.followers.anonymousProfileStatus || '';
+      if (state.followers.anonymousProfile) {
+        const p = state.followers.anonymousProfile;
+        el('anon-profile-box').hidden = false;
+        el('anon-profile-name').textContent = (p.full_name ? p.full_name + ' ' : '') + '(@' + p.username + ')' + (p.is_verified ? ' ✓' : '');
+        const parts = [];
+        if (p.followers_text) parts.push(p.followers_text + ' ' + (english ? 'followers' : 'seguidores'));
+        if (p.following_text) parts.push(p.following_text + ' ' + (english ? 'following' : 'seguindo'));
+        if (p.posts_text) parts.push(p.posts_text + ' ' + (english ? 'posts' : 'publicações'));
+        if (p.is_private === true) parts.push(english ? 'Private' : 'Privada');
+        if (p.is_private === false) parts.push(english ? 'Public' : 'Pública');
+        el('anon-profile-counts').textContent = parts.join(' · ');
+        el('anon-profile-avatar').hidden = !p.avatar_url;
+        if (p.avatar_url) el('anon-profile-avatar').src = p.avatar_url;
+        el('anon-profile-bio').hidden = !p.biography;
+        el('anon-profile-bio').textContent = p.biography || '';
+        el('anon-profile-note').hidden = !p.note;
+        el('anon-profile-note').textContent = p.note || '';
+        el('anon-profile-open').onclick = () => send('open_external_url', { url: p.profile_url });
+        el('anon-profile-posts').replaceChildren(...(p.posts || []).map(post => {
+          const li = document.createElement('li');
+          const txt = document.createElement('span');
+          txt.textContent = (post.is_video ? '[Video] ' : '[Post] ') + (post.caption || post.shortcode);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'if-mini-btn';
+          btn.textContent = english ? 'Open' : 'Abrir';
+          btn.onclick = () => send('open_external_url', { url: post.post_url });
+          li.append(txt, btn);
+          return li;
+        }));
+      } else {
+        el('anon-profile-box').hidden = true;
       }
       el('non-reciprocal-list').replaceChildren(...(state.followers.nonReciprocal || []).map(name => {
         const li = document.createElement('li');
@@ -689,7 +814,7 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'if-mini-btn';
-        btn.textContent = english ? 'Unfollow' : 'Deixar de seguir';
+        btn.textContent = korean ? '언팔로우' : (english ? 'Unfollow' : 'Deixar de seguir');
         btn.onclick = () => send('start_unfollow', { usernames: [name] });
         li.append(span, btn);
         return li;
@@ -698,6 +823,53 @@
         const item = document.createElement('li');
         item.textContent = '@' + name;
         return item;
+      }));
+      el('target-sync-status').textContent = state.followers.targetSyncStatus || '';
+      const selectedTargetFilter = el('target-event-filter').value || 'all';
+      if (!el('target-event-filter').dataset.bound) {
+        el('target-event-filter').dataset.bound = '1';
+        el('target-event-filter').onchange = () => { if (previous) render(previous); };
+      }
+      el('tracked-targets-list').replaceChildren(...(state.followers.trackedTargets || []).map(t => {
+        const li = document.createElement('li');
+        const span = document.createElement('span');
+        span.textContent = '@' + t.target_username + ' · ' + t.followers_count + ' / ' + t.following_count;
+        const actions = document.createElement('span');
+        actions.style.display = 'inline-flex';
+        actions.style.gap = '6px';
+        const syncBtn = document.createElement('button');
+        syncBtn.type = 'button';
+        syncBtn.className = 'if-mini-btn primary';
+        syncBtn.textContent = english ? 'Sync' : 'Sincronizar';
+        syncBtn.onclick = () => send('sync_target_followers', { target_username: t.target_username });
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'if-mini-btn';
+        rmBtn.textContent = '✕';
+        rmBtn.onclick = () => send('remove_tracked_target', { target_username: t.target_username });
+        actions.append(syncBtn, rmBtn);
+        li.append(span, actions);
+        return li;
+      }));
+      const kindLabels = english ? {
+        unfollowed_target: 'unfollowed',
+        new_follower: 'started following',
+        target_unfollowed: 'they unfollowed',
+        target_followed: 'they followed'
+      } : {
+        unfollowed_target: 'parou de seguir',
+        new_follower: 'começou a seguir',
+        target_unfollowed: 'deixou de seguir',
+        target_followed: 'começou a seguir'
+      };
+      const filteredTargetEvents = (state.followers.trackedTargetEvents || []).filter(ev =>
+        selectedTargetFilter === 'all' || ev.event_kind === selectedTargetFilter
+      );
+      el('tracked-target-events-list').replaceChildren(...filteredTargetEvents.map(ev => {
+        const li = document.createElement('li');
+        const verb = kindLabels[ev.event_kind] || ev.event_kind;
+        li.textContent = '@' + ev.target_username + ': ' + verb + ' @' + ev.actor_username + ' (' + ev.detected_at + ')';
+        return li;
       }));
     }
     if (state.auxPanel === 'palette') {
@@ -714,18 +886,18 @@
       });
       el('palette-profile-results').replaceChildren(...hits);
     }
-    el('downloads-panel').hidden = !state.panel || state.locked || !state.downloadsOpen;
+    el('downloads-panel').hidden = !state.panel || state.locked || showUpdate || !state.downloadsOpen;
     el('safe-mode').hidden = !state.safeMode;
     el('chats').hidden = state.demo;
     if (state.downloadsOpen) {
-      const statuses = english ? ['Queued','In progress','Completed','Failed','Cancelled'] :
-        ['Na fila','Baixando','Concluído','Falhou','Cancelado'];
+      const statuses = korean ? ['대기 중','진행 중','완료','실패','취소됨'] : (english ? ['Queued','In progress','Completed','Failed','Cancelled'] :
+        ['Na fila','Baixando','Concluído','Falhou','Cancelado']);
       const keys = ['queued','in_progress','completed','failed','cancelled'];
       const entries = state.downloads.map(item => {
         const li = document.createElement('li');
         const txt = document.createElement('span');
         txt.textContent = (item.file || item.kind) + ' · ' + (statuses[keys.indexOf(item.status)] || item.status) +
-          (item.message === 'FFmpeg' ? (english ? ' · FFmpeg required' : ' · Requer FFmpeg') : '');
+          (item.message === 'FFmpeg' ? (korean ? ' · FFmpeg 필요' : (english ? ' · FFmpeg required' : ' · Requer FFmpeg')) : '');
         li.append(txt);
         const actions = document.createElement('span');
         actions.style.display = 'inline-flex';
@@ -734,12 +906,12 @@
           const openF = document.createElement('button');
           openF.type = 'button';
           openF.className = 'if-mini-btn primary';
-          openF.textContent = english ? 'Open file' : 'Abrir conteúdo';
+          openF.textContent = korean ? '파일 열기' : (english ? 'Open file' : 'Abrir conteúdo');
           openF.onclick = () => send('open_file', { path: item.path });
           const openD = document.createElement('button');
           openD.type = 'button';
           openD.className = 'if-mini-btn';
-          openD.textContent = english ? 'Open folder' : 'Abrir local';
+          openD.textContent = korean ? '폴더 열기' : (english ? 'Open folder' : 'Abrir local');
           openD.onclick = () => send('open_folder', { path: item.path });
           actions.append(openF, openD);
         }
@@ -748,7 +920,7 @@
           const cancel = document.createElement('button');
           cancel.type = 'button';
           cancel.className = 'if-mini-btn';
-          cancel.textContent = english ? 'Cancel' : 'Cancelar';
+          cancel.textContent = korean ? '취소' : (english ? 'Cancel' : 'Cancelar');
           cancel.onclick = () => send('cancel_media', { id: item.id });
           actions.append(cancel);
         }
@@ -757,7 +929,7 @@
       });
       if (!entries.length) {
         const li = document.createElement('li');
-        li.textContent = english ? 'No downloads in this profile.' : 'Nenhum download neste perfil.';
+        li.textContent = korean ? '이 프로필에 다운로드 항목이 없습니다.' : (english ? 'No downloads in this profile.' : 'Nenhum download neste perfil.');
         entries.push(li);
       }
       el('download-items').replaceChildren(...entries);
@@ -777,9 +949,9 @@
     el('tray-section').hidden = state.demo;
     document.querySelectorAll('[data-action=back], [data-action=forward], [data-action=explore], [data-action=reels], [data-action=direct], [data-action=save_media]')
       .forEach(button => button.hidden = state.demo);
-    el('error').textContent = state.error;
+    el('error').textContent = translateRuntime(state.error);
     el('error').hidden = !state.error;
-    el('secret-label').textContent = state.method === 'pin' ? 'PIN' : (english ? 'Password or pattern' : 'Senha ou padrão');
+    el('secret-label').textContent = state.method === 'pin' ? 'PIN' : (korean ? '비밀번호 또는 패턴' : (english ? 'Password or pattern' : 'Senha ou padrão'));
     el('pattern').hidden = state.method !== 'pattern';
     el('current').hidden = !state.lockEnabled;
     el('disable').hidden = !state.lockEnabled;

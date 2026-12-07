@@ -220,6 +220,23 @@ pub enum JsEvent {
         #[serde(default)]
         error: bool,
     },
+    TargetFollowersSync {
+        target_username: String,
+        #[serde(default)]
+        target_user_id: Option<String>,
+        #[serde(default)]
+        followers: Vec<SyncUserEntry>,
+        #[serde(default)]
+        following: Vec<SyncUserEntry>,
+    },
+    TargetFollowersSyncProgress {
+        target_username: String,
+        message: String,
+        #[serde(default)]
+        finished: bool,
+        #[serde(default)]
+        error: bool,
+    },
     UnfollowResult {
         username: String,
         success: bool,
@@ -393,6 +410,10 @@ pub enum RustCommand {
     },
     SyncFollowersNow,
     CancelFollowersSync,
+    SyncTargetFollowers {
+        target_username: String,
+    },
+    CancelTargetFollowersSync,
     UnfollowUsers {
         usernames: Vec<String>,
         delay_min_secs: u32,
@@ -592,6 +613,16 @@ pub enum UiAction {
     RefreshFollowers,
     TriggerFollowersSync,
     CancelFollowersSync,
+    TriggerTargetFollowersSync {
+        target_username: String,
+    },
+    CancelTargetFollowersSync,
+    RemoveTrackedTarget {
+        target_username: String,
+    },
+    ViewProfileAnonymously {
+        username: String,
+    },
     StartAutoUnfollow {
         delay_min_secs: u32,
         delay_max_secs: u32,

@@ -28,13 +28,15 @@ pub const BUILTIN_THEME_IDS: &[&str] = &[
     "custom",
 ];
 
-/// Supported UI languages (PT-BR default + EN).
+/// Supported UI languages (Korean default, Portuguese, and English).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
-    #[default]
     PtBr,
+    #[default]
     En,
+    #[default]
+    Ko,
 }
 
 impl Language {
@@ -42,6 +44,7 @@ impl Language {
         match self {
             Self::PtBr => "pt-BR",
             Self::En => "en",
+            Self::Ko => "ko",
         }
     }
 
@@ -49,6 +52,7 @@ impl Language {
         match self {
             Self::PtBr => "pt",
             Self::En => "en",
+            Self::Ko => "ko",
         }
     }
 }
@@ -160,7 +164,7 @@ impl AccountProfile {
     pub fn default_primary() -> Self {
         Self {
             id: "primary".to_owned(),
-            display_name: "Principal".to_owned(),
+            display_name: "Primary".to_owned(),
             username_hint: String::new(),
             avatar_color: "#E1306C".to_owned(),
             proxy: ProxyConfig::default(),
@@ -359,7 +363,7 @@ impl Default for AppConfig {
         Self {
             // General & Accounts
             version: CONFIG_VERSION,
-            language: Language::PtBr,
+            language: Language::Ko,
             active_account_id: "primary".to_owned(),
             accounts: vec![AccountProfile::default_primary()],
             window_width: 1280,
@@ -464,7 +468,7 @@ impl Default for AppConfig {
             translate_comments: true,
             translate_posts: true,
             translate_direct: true,
-            translate_target_lang: "pt".to_owned(),
+            translate_target_lang: "ko".to_owned(),
             clickable_comment_links: true,
             open_links_external: true,
             forward_messages_enabled: true,
@@ -561,6 +565,15 @@ impl ConfigStore {
                 AppConfig::default()
             }
         };
+        // Older releases persisted pt_br as the only default language and had no
+        // language picker. Upgrade that legacy default to Korean; preserve any
+        // explicitly selected English locale.
+        if config.language == Language::PtBr {
+            config.language = Language::Ko;
+        }
+        if config.translate_target_lang.eq_ignore_ascii_case("pt") {
+            config.translate_target_lang = "ko".to_owned();
+        }
         validate_and_clamp(&mut config);
         config
     }

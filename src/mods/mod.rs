@@ -160,8 +160,13 @@ mod tests {
         assert!(html.contains("SlideMessageRavenImageContent"));
         assert!(html.contains("SlideMessageRavenVideoContent"));
         assert!(html.contains("simulateDgwRavenFrame"));
-        assert!(html.contains("Você recebeu uma foto. Use o app do Instagram para ver."));
-        assert!(html.contains("Você recebeu um vídeo. Abra no app do Instagram para ver."));
+        assert!(html.contains("You received a photo. Use the Instagram app to view."));
+        assert!(html.contains("You received a video. Open the Instagram app to view."));
+        let mut pt_cfg = cfg.clone();
+        pt_cfg.language = crate::core::config::Language::PtBr;
+        let pt_html = demo_sandbox::build_demo_html(&pt_cfg);
+        assert!(pt_html.contains("Você recebeu uma foto. Use o app do Instagram para ver."));
+        assert!(pt_html.contains("Você recebeu um vídeo. Abra no app do Instagram para ver."));
     }
 
     #[test]
@@ -193,7 +198,11 @@ mod tests {
         assert!(compiled.js_end.contains("view-once-header-pill"));
         assert!(compiled.js_end.contains("requestViewOnceOpen"));
         assert!(compiled.js_end.contains("requestViewOnceResolve"));
-        assert!(compiled.js_end.contains("characterData: true"));
+        // The MutationObserver intentionally omits characterData: observing text
+        // mutations on document.body caused permanent runPass storms on
+        // Reels/Stories/typing indicators (heap churn + main-loop stalls).
+        assert!(compiled.js_end.contains("subtree: true"));
+        assert!(!compiled.js_end.contains("characterData: true"));
         assert!(compiled.js_end.contains("Escape"));
     }
 

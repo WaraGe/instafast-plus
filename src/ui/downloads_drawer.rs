@@ -3,7 +3,8 @@
 //! Carousel, Direct, Audio, ViewOnce), open file/folder buttons, and custom download
 //! folder picker.
 
-use crate::core::config::AppConfig;
+use crate::core::config::{AppConfig, Language};
+use crate::core::i18n::tr;
 use crate::ipc::UiAction;
 use crate::vault::{DownloadMediaType, DownloadStatus, VaultService};
 use gtk4::prelude::*;
@@ -32,6 +33,7 @@ impl DownloadsDrawer {
         vault: VaultService,
         action_tx: async_channel::Sender<UiAction>,
     ) -> Self {
+        let lang = config.borrow().language;
         let root = GtkBox::new(Orientation::Vertical, 10);
         root.add_css_class("if-drawer");
         root.set_width_request(460);
@@ -40,13 +42,13 @@ impl DownloadsDrawer {
         // Header
         let header = GtkBox::new(Orientation::Horizontal, 8);
         header.add_css_class("if-drawer-header");
-        let title = Label::new(Some("Downloads de Mídia"));
+        let title = Label::new(Some(tr(lang, "Downloads de Mídia", "Media Downloads")));
         title.add_css_class("if-drawer-title");
         title.set_hexpand(true);
         title.set_halign(Align::Start);
         header.append(&title);
 
-        let open_folder_btn = Button::with_label("Abrir pasta");
+        let open_folder_btn = Button::with_label(tr(lang, "Abrir pasta", "Open folder"));
         open_folder_btn.add_css_class("if-secondary-btn");
         {
             let cfg = config.clone();
@@ -80,7 +82,7 @@ impl DownloadsDrawer {
         dir_label.set_ellipsize(gtk4::pango::EllipsizeMode::Middle);
         folder_bar.append(&dir_label);
 
-        let change_dir_btn = Button::with_label("Alterar pasta...");
+        let change_dir_btn = Button::with_label(tr(lang, "Alterar pasta...", "Change folder..."));
         change_dir_btn.add_css_class("if-secondary-btn");
         {
             let win = parent_window.clone();
@@ -88,8 +90,13 @@ impl DownloadsDrawer {
             let tx = action_tx.clone();
             let lbl = dir_label.clone();
             change_dir_btn.connect_clicked(move |_| {
+                let lang = cfg.borrow().language;
                 let dialog = FileDialog::builder()
-                    .title("Escolher pasta de downloads")
+                    .title(tr(
+                        lang,
+                        "Escolher pasta de downloads",
+                        "Choose downloads folder",
+                    ))
                     .build();
                 let cfg_c = cfg.clone();
                 let tx_c = tx.clone();
@@ -139,6 +146,7 @@ impl DownloadsDrawer {
 
     pub fn refresh(&self) {
         let cfg = self.config.borrow().clone();
+        let lang = cfg.language;
         self.dir_label
             .set_text(&cfg.download_dir.display().to_string());
 
@@ -152,9 +160,11 @@ impl DownloadsDrawer {
             .unwrap_or_default();
 
         if records.is_empty() {
-            let empty = Label::new(Some(
+            let empty = Label::new(Some(tr(
+                lang,
                 "Nenhum download registrado ainda.\nUse o botão de download ou dê toque triplo em qualquer foto, vídeo, Reel ou Story.",
-            ));
+                "No downloads recorded yet.\nUse the download button or triple-tap any photo, video, Reel, or Story.",
+            )));
             empty.add_css_class("if-muted-label");
             empty.set_wrap(true);
             empty.set_margin_top(24);
@@ -167,7 +177,7 @@ impl DownloadsDrawer {
             card.add_css_class("if-card");
 
             let top = GtkBox::new(Orientation::Horizontal, 6);
-            let badge = Label::new(Some(media_badge_label(rec.media_type)));
+            let badge = Label::new(Some(media_badge_label(lang, rec.media_type)));
             badge.add_css_class("if-pill-accent");
             top.append(&badge);
 
@@ -181,7 +191,7 @@ impl DownloadsDrawer {
             user_lbl.set_halign(Align::Start);
             top.append(&user_lbl);
 
-            let status_lbl = Label::new(Some(status_label(rec.status)));
+            let status_lbl = Label::new(Some(status_label(lang, rec.status)));
             status_lbl.add_css_class("if-muted-label");
             top.append(&status_lbl);
             card.append(&top);
@@ -217,7 +227,7 @@ impl DownloadsDrawer {
             let actions = GtkBox::new(Orientation::Horizontal, 6);
             if rec.status == DownloadStatus::Completed && !rec.local_path.is_empty() {
                 let file_path = PathBuf::from(&rec.local_path);
-                let open_file = Button::with_label("Abrir arquivo");
+                let open_file = Button::with_label(tr(lang, "Abrir arquivo", "Open file"));
                 open_file.add_css_class("if-secondary-btn");
                 {
                     let tx = self.action_tx.clone();
@@ -229,7 +239,7 @@ impl DownloadsDrawer {
                 actions.append(&open_file);
 
                 if let Some(parent) = file_path.parent() {
-                    let open_dir = Button::with_label("Mostrar pasta");
+                    let open_dir = Button::with_label(tr(lang, "Mostrar pasta", "Show folder"));
                     open_dir.add_css_class("if-secondary-btn");
                     let tx = self.action_tx.clone();
                     let p = parent.to_path_buf();
@@ -240,7 +250,7 @@ impl DownloadsDrawer {
                 }
             }
             if matches!(rec.status, DownloadStatus::Queued | DownloadStatus::InProgress) {
-                let cancel_btn = Button::with_label("Cancelar");
+                let cancel_btn = Button::with_label(tr(lang, "Cancelar", "Cancel"));
                 cancel_btn.add_css_class("if-danger-btn");
                 let vault = self.vault.clone();
                 let tx = self.action_tx.clone();
@@ -261,29 +271,29 @@ impl DownloadsDrawer {
     }
 }
 
-fn media_badge_label(kind: DownloadMediaType) -> &'static str {
+fn media_badge_label(lang: Language, kind: DownloadMediaType) -> &'static str {
     match kind {
-        DownloadMediaType::FeedPhoto => "FOTO",
-        DownloadMediaType::FeedVideo => "VÍDEO",
+        DownloadMediaType::FeedPhoto => tr(lang, "FOTO", "PHOTO"),
+        DownloadMediaType::FeedVideo => tr(lang, "VÍDEO", "VIDEO"),
         DownloadMediaType::Reel => "REEL",
         DownloadMediaType::Story => "STORY",
-        DownloadMediaType::StoryMusic => "STORY + MÚSICA",
-        DownloadMediaType::Highlight => "DESTAQUE",
+        DownloadMediaType::StoryMusic => tr(lang, "STORY + MÚSICA", "STORY + MUSIC"),
+        DownloadMediaType::Highlight => tr(lang, "DESTAQUE", "HIGHLIGHT"),
         DownloadMediaType::Igtv => "IGTV",
-        DownloadMediaType::ProfilePic => "PERFIL HD",
-        DownloadMediaType::Carousel => "CARROSSEL",
+        DownloadMediaType::ProfilePic => tr(lang, "PERFIL HD", "PROFILE HD"),
+        DownloadMediaType::Carousel => tr(lang, "CARROSSEL", "CAROUSEL"),
         DownloadMediaType::Direct => "DIRECT",
-        DownloadMediaType::Audio => "ÁUDIO",
+        DownloadMediaType::Audio => tr(lang, "ÁUDIO", "AUDIO"),
         DownloadMediaType::ViewOnce => "VIEW ONCE",
     }
 }
 
-fn status_label(status: DownloadStatus) -> &'static str {
+fn status_label(lang: Language, status: DownloadStatus) -> &'static str {
     match status {
-        DownloadStatus::Queued => "Na fila",
-        DownloadStatus::InProgress => "Baixando...",
-        DownloadStatus::Completed => "Concluído",
-        DownloadStatus::Failed => "Falhou",
-        DownloadStatus::Cancelled => "Cancelado",
+        DownloadStatus::Queued => tr(lang, "Na fila", "Queued"),
+        DownloadStatus::InProgress => tr(lang, "Baixando...", "Downloading..."),
+        DownloadStatus::Completed => tr(lang, "Concluído", "Completed"),
+        DownloadStatus::Failed => tr(lang, "Falhou", "Failed"),
+        DownloadStatus::Cancelled => tr(lang, "Cancelado", "Cancelled"),
     }
 }

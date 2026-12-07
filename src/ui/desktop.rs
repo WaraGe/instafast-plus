@@ -32,7 +32,8 @@ use crate::ipc::{
 use crate::mods::compile_all;
 use crate::mods::demo_sandbox::build_demo_html;
 use crate::ui::block_checker::{
-    AuthProfileProbe, PublicProfileProbe, check_public_instagram_profile, evaluate_block_verdict,
+    AuthProfileProbe, PublicProfilePreview, PublicProfileProbe, check_public_instagram_profile,
+    evaluate_block_verdict, fetch_public_profile_preview,
 };
 use crate::ui::{LaunchOptions, desktop_features as features};
 use crate::vault::{
@@ -72,6 +73,9 @@ enum DesktopEvent {
         detail: String,
         is_alert: bool,
     },
+    AnonymousProfileLoaded(Result<PublicProfilePreview, String>),
+    UpdateAvailable(crate::core::updater::UpdateInfo),
+    UpdateInstallResult(Result<(), String>),
 }
 
 #[derive(Default)]
@@ -87,11 +91,17 @@ struct DesktopFeatures {
     recent_download_gen: u64,
     toast: String,
     followers_sync_status: String,
+    target_sync_status: String,
     unfollow_status: String,
     unfollow_running: bool,
     block_verdict: Option<(String, String, bool)>,
+    anonymous_profile: Option<PublicProfilePreview>,
+    anonymous_profile_status: String,
     profile_search_results: Vec<IgSearchProfile>,
     profile_search_error: Option<String>,
+    update_info: Option<crate::core::updater::UpdateInfo>,
+    update_installing: bool,
+    update_error: String,
 }
 
 #[derive(Clone, Copy, PartialEq, serde::Serialize, Deserialize)]
@@ -206,6 +216,24 @@ enum Action {
         close_to_tray: bool,
         start_minimized_to_tray: bool,
     },
+    SetLanguage {
+        language: String,
+    },
+    InstallUpdate,
+    DismissUpdate,
+    SyncTargetFollowers {
+        target_username: String,
+    },
+    CancelTargetFollowersSync,
+    RemoveTrackedTarget {
+        target_username: String,
+    },
+    ViewProfileAnonymously {
+        username: String,
+    },
+    OpenExternalUrl {
+        url: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -230,13 +258,25 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
             .and_then(|part| part.parse::<u32>().ok());
         anyhow::ensure!(
             version.status.success() && major.is_some_and(|major| major >= 14),
-            "InstaFast Plus requer macOS 14 ou mais recente."
+            crate::core::i18n::tr(
+                options.config.language,
+                "InstaFast Plus requer macOS 14 ou mais recente.",
+                "InstaFast Plus requires macOS 14 or newer.",
+            )
         );
     }
     let mut event_loop = EventLoopBuilder::<DesktopEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    let window_icon = image::load_from_memory(include_bytes!("../../assets/icon-512.png"))
+        .ok()
+        .and_then(|img| {
+            let rgba = img.thumbnail(64, 64).into_rgba8();
+            let (w, h) = rgba.dimensions();
+            tao::window::Icon::from_rgba(rgba.into_raw(), w, h).ok()
+        });
     let window = WindowBuilder::new()
         .with_title("InstaFast Plus")
+        .with_window_icon(window_icon)
         .with_inner_size(LogicalSize::new(
             options.config.window_width,
             options.config.window_height,
@@ -247,7 +287,11 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
     let shell_data = tempfile::tempdir()?;
     let shell_result = build_shell(&window, shell_data.path(), proxy.clone());
     #[cfg(windows)]
-    let shell_result = shell_result.context("Falha ao iniciar a interface. Verifique se o Microsoft Edge WebView2 Runtime está instalado.");
+    let shell_result = shell_result.context(crate::core::i18n::tr(
+        options.config.language,
+        "Falha ao iniciar a interface. Verifique se o Microsoft Edge WebView2 Runtime está instalado.",
+        "Failed to start the interface. Make sure the Microsoft Edge WebView2 Runtime is installed.",
+    ));
     let shell = shell_result?;
     let mut browser = None;
     let mut tray = None;
@@ -277,9 +321,8 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
         let mut last = Instant::now();
         while let Ok(event) = progress.recv().await {
             if event.status == DownloadStatus::Completed && !event.local_path.is_empty() {
-                let _ = progress_proxy.send_event(DesktopEvent::DownloadCompleted(
-                    event.local_path.clone(),
-                ));
+                let _ = progress_proxy
+                    .send_event(DesktopEvent::DownloadCompleted(event.local_path.clone()));
             }
             if matches!(
                 event.status,
@@ -309,6 +352,20 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                     tray = build_tray(proxy.clone())
                         .map_err(|err| log::warn!("tray: {err}"))
                         .ok();
+                    let upd_proxy = proxy.clone();
+                    let net_proxy = options
+                        .config
+                        .active_account()
+                        .map(|a| a.proxy.clone())
+                        .filter(|p| p.kind != ProxyKind::System);
+                    options.tokio_rt.spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        if let Ok(Some(info)) =
+                            crate::core::updater::check_latest_release(net_proxy.as_ref()).await
+                        {
+                            let _ = upd_proxy.send_event(DesktopEvent::UpdateAvailable(info));
+                        }
+                    });
                 }
                 let start_hidden =
                     options.config.start_minimized_to_tray && tray.is_some() && pending.is_none();
@@ -452,7 +509,7 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         extra.panel = None;
                         extra.downloads = false;
                         settings = false;
-                        extra.toast = "Sessão encerrada. Faça login novamente.".to_owned();
+                        extra.toast = "세션이 종료되었습니다. 다시 로그인하세요.".to_owned();
                         Ok(())
                     }
                     Action::ToggleTheme if !lock.is_locked() => {
@@ -486,14 +543,14 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                                 &options.config,
                             );
                             extra.toast = if enable {
-                                "Modo Fantasma ativado.".to_owned()
+                                "고스트 모드가 활성화되었습니다.".to_owned()
                             } else {
-                                "Modo Fantasma desativado.".to_owned()
+                                "고스트 모드가 비활성화되었습니다.".to_owned()
                             };
                         })
                     }
                     Action::SyncFollowers if !lock.is_locked() => {
-                        extra.followers_sync_status = "Sincronizando seguidores e seguindo...".to_owned();
+                        extra.followers_sync_status = "팔로워 및 팔로잉 목록 동기화 중...".to_owned();
                         dispatch_to_browser(
                             browser.as_ref(),
                             &extra.browser_nonce,
@@ -502,13 +559,101 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         Ok(())
                     }
                     Action::CancelFollowersSync if !lock.is_locked() => {
-                        extra.followers_sync_status = "Sincronização cancelada.".to_owned();
+                        extra.followers_sync_status = "동기화가 취소되었습니다.".to_owned();
                         dispatch_to_browser(
                             browser.as_ref(),
                             &extra.browser_nonce,
                             &RustCommand::CancelFollowersSync,
                         );
                         Ok(())
+                    }
+                    Action::SyncTargetFollowers { target_username } if !lock.is_locked() => {
+                        let clean = target_username.trim().trim_start_matches('@').to_ascii_lowercase();
+                        if !clean.is_empty() {
+                            extra.target_sync_status = format!(
+                                "@{clean}: {}",
+                                crate::core::i18n::tr(
+                                    options.config.language,
+                                    "sincronizando...",
+                                    "syncing...",
+                                )
+                            );
+                            dispatch_to_browser(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &RustCommand::SyncTargetFollowers {
+                                    target_username: clean,
+                                },
+                            );
+                        }
+                        Ok(())
+                    }
+                    Action::CancelTargetFollowersSync if !lock.is_locked() => {
+                        extra.target_sync_status = crate::core::i18n::tr(
+                            options.config.language,
+                            "Sincronização cancelada.",
+                            "Sync cancelled.",
+                        )
+                        .to_owned();
+                        dispatch_to_browser(
+                            browser.as_ref(),
+                            &extra.browser_nonce,
+                            &RustCommand::CancelTargetFollowersSync,
+                        );
+                        Ok(())
+                    }
+                    Action::RemoveTrackedTarget { target_username } if !lock.is_locked() => {
+                        // `active_account_id` is a `String` field (not `Option`), and
+                        // `VaultService::remove_tracked_target` takes `&str` and returns
+                        // `VaultResult<()>`; the `match` arms evaluate to
+                        // `Result<(), anyhow::Error>`, so map via `anyhow::Error::from`.
+                        options
+                            .vault
+                            .remove_tracked_target(
+                                &options.config.active_account_id,
+                                &target_username,
+                            )
+                            .map_err(anyhow::Error::from)
+                    }
+                    Action::ViewProfileAnonymously { username } if !lock.is_locked() => {
+                        let clean = username
+                            .trim()
+                            .trim_start_matches("https://www.instagram.com/")
+                            .trim_start_matches("https://instagram.com/")
+                            .trim_matches('/')
+                            .trim_start_matches('@')
+                            .to_ascii_lowercase();
+                        if !clean.is_empty() {
+                            let lang = options.config.language;
+                            extra.anonymous_profile = None;
+                            extra.anonymous_profile_status = format!(
+                                "{} @{clean}...",
+                                crate::core::i18n::tr(
+                                    lang,
+                                    "Carregando perfil público sem login",
+                                    "Loading public profile anonymously",
+                                )
+                            );
+                            let active_proxy = options
+                                .config
+                                .active_account()
+                                .map(|a| a.proxy.clone())
+                                .filter(|p| p.kind != ProxyKind::System);
+                            let p = proxy.clone();
+                            options.tokio_rt.spawn(async move {
+                                let res = fetch_public_profile_preview(
+                                    &clean,
+                                    active_proxy.as_ref(),
+                                    lang,
+                                )
+                                .await;
+                                let _ = p.send_event(DesktopEvent::AnonymousProfileLoaded(res));
+                            });
+                        }
+                        Ok(())
+                    }
+                    Action::OpenExternalUrl { url } if !lock.is_locked() => {
+                        crate::ipc::open_external_url(&url).map_err(anyhow::Error::msg)
                     }
                     Action::StartUnfollow { usernames } if !lock.is_locked() => {
                         let acc = options.config.active_account_id.clone();
@@ -534,13 +679,13 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                                 .collect()
                         };
                         if targets.is_empty() {
-                            extra.unfollow_status = "Nenhuma conta não recíproca na fila.".to_owned();
+                            extra.unfollow_status = "대기열에 맞팔하지 않는 계정이 없습니다.".to_owned();
                         } else {
                             let names: Vec<String> =
                                 targets.iter().map(|t| t.username.clone()).collect();
                             extra.unfollow_running = true;
                             extra.unfollow_status =
-                                format!("Iniciando unfollow de {} conta(s)...", targets.len());
+                                format!("{}개 계정 언팔로우를 시작합니다...", targets.len());
                             dispatch_to_browser(
                                 browser.as_ref(),
                                 &extra.browser_nonce,
@@ -601,8 +746,8 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                             .to_owned();
                         if !clean.is_empty() {
                             extra.block_verdict = Some((
-                                format!("Verificando @{clean}..."),
-                                "Executando consulta autenticada e verificação pública...".to_owned(),
+                                format!("@{clean} 계정을 확인하는 중..."),
+                                "로그인된 계정 조회 및 공개 정보 확인 중...".to_owned(),
                                 false,
                             ));
                             dispatch_to_browser(
@@ -691,6 +836,56 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         }
                         Ok(())
                     }
+                    Action::SetLanguage { language } if !lock.is_locked() => {
+                        let mut next = options.config.clone();
+                        next.language = if language == "pt-BR" || language == "pt_br" {
+                            Language::PtBr
+                        } else {
+                            Language::En
+                        };
+                        store.save(&next).map_err(anyhow::Error::from).map(|()| {
+                            options.config = next;
+                            options
+                                .vault
+                                .set_notification_language(options.config.language);
+                            dispatch_browser_config(
+                                browser.as_ref(),
+                                &extra.browser_nonce,
+                                &options.config,
+                            );
+                        })
+                    }
+                    Action::DismissUpdate if !lock.is_locked() => {
+                        extra.update_info = None;
+                        extra.update_installing = false;
+                        extra.update_error.clear();
+                        Ok(())
+                    }
+                    Action::InstallUpdate if !lock.is_locked() => {
+                        if let Some(info) = extra.update_info.clone()
+                            && !extra.update_installing
+                        {
+                            extra.update_installing = true;
+                            extra.update_error.clear();
+                            let net_proxy = options
+                                .config
+                                .active_account()
+                                .map(|a| a.proxy.clone())
+                                .filter(|p| p.kind != ProxyKind::System);
+                            let upd_proxy = proxy.clone();
+                            options.tokio_rt.spawn(async move {
+                                let res = crate::core::updater::download_and_install_update(
+                                    &info,
+                                    net_proxy.as_ref(),
+                                )
+                                .await
+                                .map_err(|e| e.to_string());
+                                let _ =
+                                    upd_proxy.send_event(DesktopEvent::UpdateInstallResult(res));
+                            });
+                        }
+                        Ok(())
+                    }
                     _ => apply_action(
                         action,
                         &mut options.config,
@@ -743,7 +938,10 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
             Event::UserEvent(DesktopEvent::MediaProcessed(result))
                 if extra.downloads && settings =>
             {
-                error = result.err().unwrap_or_else(|| "Arquivo salvo.".to_owned());
+                error = result.err().unwrap_or_else(|| {
+                    crate::core::i18n::tr(options.config.language, "Arquivo salvo.", "File saved.")
+                        .to_owned()
+                });
                 refresh = true;
             }
             Event::UserEvent(DesktopEvent::DownloadChanged) if extra.downloads && settings => {
@@ -780,6 +978,41 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
             }) => {
                 extra.block_verdict = Some((title, detail, is_alert));
                 refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::AnonymousProfileLoaded(res)) => {
+                match res {
+                    Ok(preview) => {
+                        extra.anonymous_profile_status.clear();
+                        extra.anonymous_profile = Some(preview);
+                    }
+                    Err(err) => {
+                        extra.anonymous_profile = None;
+                        extra.anonymous_profile_status = err;
+                    }
+                }
+                refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::UpdateAvailable(info)) => {
+                extra.update_info = Some(info);
+                extra.update_installing = false;
+                extra.update_error.clear();
+                refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::UpdateInstallResult(res)) => {
+                extra.update_installing = false;
+                match res {
+                    Ok(()) => {
+                        save_geometry(&window, &mut options.config, &store);
+                        *flow = ControlFlow::Exit;
+                    }
+                    Err(err) => {
+                        extra.update_error = err;
+                        if let Some(info) = extra.update_info.as_ref() {
+                            let _ = open::that_detached(&info.html_url);
+                        }
+                        refresh = true;
+                    }
+                }
             }
             Event::UserEvent(DesktopEvent::Js(js_event)) if !lock.is_locked() => {
                 handle_desktop_js_event(
@@ -841,7 +1074,8 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
             }
         }
         if refresh {
-            let panel = lock.is_locked() || settings || browser.is_none();
+            let panel =
+                lock.is_locked() || settings || browser.is_none() || extra.update_info.is_some();
             let (toolbar, content) = view_bounds(&window, panel);
             if let Some(view) = &browser {
                 report(view.set_visible(!panel));
@@ -874,9 +1108,9 @@ fn apply_action(
             match lock.try_unlock(&zeroize::Zeroizing::new(secret)) {
                 UnlockOutcome::Unlocked => (),
                 UnlockOutcome::LockedOut { remaining } => {
-                    bail!("Aguarde {} s.", remaining.as_secs() + 1)
+                    bail!("{}초 후 다시 시도하세요.", remaining.as_secs() + 1)
                 }
-                UnlockOutcome::WrongSecret { .. } => bail!("Credencial incorreta."),
+                UnlockOutcome::WrongSecret { .. } => bail!("인증 정보가 올바르지 않습니다."),
             }
         }
         return Ok(());
@@ -940,7 +1174,10 @@ fn apply_action(
         Action::SaveMedia
         | Action::ConvertAudio
         | Action::MuxAudio
-        | Action::CancelMedia { .. } => (),
+        | Action::CancelMedia { .. }
+        | Action::SetLanguage { .. }
+        | Action::InstallUpdate
+        | Action::DismissUpdate => (),
         Action::SaveChatSecret {
             current,
             secret,
@@ -952,7 +1189,11 @@ fn apply_action(
                 check_chat_attempt(extra)?;
                 anyhow::ensure!(
                     next_lock.try_unlock_chat("", &Zeroizing::new(current))?,
-                    "Credencial incorreta."
+                    crate::core::i18n::tr(
+                        config.language,
+                        "Credencial incorreta.",
+                        "Incorrect credential.",
+                    )
                 );
                 next_lock.relock_chat(None);
             }
@@ -975,7 +1216,7 @@ fn apply_action(
             *settings = true;
         }
         Action::OpenProfile { username } => {
-            *pending = Some(features::profile_url(&username).context("Nome de usuário inválido.")?);
+            *pending = Some(features::profile_url(&username).context("사용자 이름이 올바르지 않습니다.")?);
             extra.panel = None;
             *settings = false;
         }
@@ -1006,18 +1247,30 @@ fn apply_action(
         } => {
             let id = features::thread_id(&chat)
                 .or_else(|| features::valid_chat(&chat).then_some(chat))
-                .context("Informe o link ou ID de uma conversa do Direct.")?;
+                .context(crate::core::i18n::tr(
+                    config.language,
+                    "Informe o link ou ID de uma conversa do Direct.",
+                    "Provide the link or ID of a Direct conversation.",
+                ))?;
             let was_protected = config.is_chat_locked(&id) || config.is_chat_hidden(&id);
             anyhow::ensure!(
                 lock.is_enabled() || lock.chat_lock_verifier().is_some(),
-                "Configure um PIN ou senha no App Lock para proteger conversas."
+                crate::core::i18n::tr(
+                    config.language,
+                    "Configure um PIN ou senha no App Lock para proteger conversas.",
+                    "Set up a PIN or password in App Lock to protect chats.",
+                )
             );
             if was_protected || matches!(operation, ChatOperation::Open | ChatOperation::Unprotect)
             {
                 check_chat_attempt(extra)?;
                 anyhow::ensure!(
                     lock.try_unlock_chat(&id, &Zeroizing::new(secret))?,
-                    "Credencial incorreta."
+                    crate::core::i18n::tr(
+                        config.language,
+                        "Credencial incorreta.",
+                        "Incorrect credential.",
+                    )
                 );
                 lock.relock_chat(Some(&id));
             }
@@ -1076,7 +1329,7 @@ fn apply_action(
             anyhow::ensure!(
                 lock.chat_lock_verifier().is_some()
                     || (config.locked_chats.is_empty() && config.hidden_chats.is_empty()),
-                "Defina uma credencial por conversa ou remova a proteção das conversas antes de desativar o App Lock."
+                "앱 잠금을 해제하기 전에 대화별 인증 정보를 설정하거나 대화 보호를 해제하세요."
             );
             let mut next_lock = lock.clone();
             let mut next = config.clone();
@@ -1121,6 +1374,11 @@ fn apply_action(
         | Action::OpenFolder { .. }
         | Action::SyncFollowers
         | Action::CancelFollowersSync
+        | Action::SyncTargetFollowers { .. }
+        | Action::CancelTargetFollowersSync
+        | Action::RemoveTrackedTarget { .. }
+        | Action::ViewProfileAnonymously { .. }
+        | Action::OpenExternalUrl { .. }
         | Action::StartUnfollow { .. }
         | Action::PauseUnfollow
         | Action::ResumeUnfollow
@@ -1252,7 +1510,7 @@ fn build_browser(
         return Ok(demo_builder.build_as_child(window)?);
     }
 
-    let account = config.active_account().context("Nenhum perfil de conta.")?;
+    let account = config.active_account().context("계정 프로필이 없습니다.")?;
     let mut context = wry::WebContext::new(Some(native_profile_dir(&options.paths, &account.id)));
     let script = format!(
         r#"(() => {{
@@ -1338,6 +1596,8 @@ fn build_browser(
         .with_new_window_req_handler(move |url, _| {
             if instagram_url(&url) {
                 let _ = proxy.send_event(DesktopEvent::Instance(InstanceCommand::Open(url)));
+            } else if open_links {
+                open_external(&url, clean_links);
             }
             NewWindowResponse::Deny
         })
@@ -1367,7 +1627,7 @@ fn build_browser(
                 notifier.notify_simple(
                     NotificationKind::DownloadComplete,
                     "InstaFast Plus",
-                    "Download concluído",
+                    "다운로드 완료",
                 );
             }
         })
@@ -1378,7 +1638,10 @@ fn build_browser(
     if let Some(end_script) = mods_css_and_end {
         builder = builder.with_initialization_script(end_script);
     }
-    if account.proxy.kind != ProxyKind::System && !account.proxy.host.trim().is_empty() && account.proxy.port > 0 {
+    if account.proxy.kind != ProxyKind::System
+        && !account.proxy.host.trim().is_empty()
+        && account.proxy.port > 0
+    {
         let ep = wry::ProxyEndpoint {
             host: account.proxy.host.trim().to_owned(),
             port: account.proxy.port.to_string(),
@@ -1408,7 +1671,7 @@ fn build_browser(
 
     builder
         .build_as_child(window)
-        .context("Não foi possível abrir o Instagram na WebView nativa.")
+        .context("내장 WebView에서 Instagram을 열 수 없습니다.")
 }
 
 fn grant_read_receipt(
@@ -1422,17 +1685,17 @@ fn grant_read_receipt(
             && !options.is_demo
             && options.config.ghost_direct
             && options.config.manual_mark_read,
-        "Ative a confirmação manual de leitura no Modo Fantasma do Direct."
+        "다이렉트 고스트 모드에서 읽음 표시 수동 전송을 활성화하세요."
     );
     let page = browser
         .as_ref()
-        .context("Abra uma conversa no Direct.")?
+        .context("다이렉트에서 대화를 여세요.")?
         .url()?;
-    let thread = features::thread_id(&page).context("Abra uma conversa no Direct.")?;
+    let thread = features::thread_id(&page).context("다이렉트에서 대화를 여세요.")?;
     anyhow::ensure!(
         !(options.config.is_chat_locked(&thread) || options.config.is_chat_hidden(&thread))
             || extra.allowed_chat.as_deref() == Some(thread.as_str()),
-        "Desbloqueie a conversa primeiro."
+        "먼저 대화 잠금을 해제하세요."
     );
     extra.receipt = Some(features::ReceiptGrant {
         thread: thread.clone(),
@@ -1446,14 +1709,14 @@ fn grant_read_receipt(
 
 fn import_followers(options: &LaunchOptions) -> anyhow::Result<()> {
     let Some(followers_files) = rfd::FileDialog::new()
-        .set_title("Selecionar todos os arquivos de seguidores")
+        .set_title("팔로워 데이터 파일 모두 선택")
         .add_filter("JSON", &["json"])
         .pick_files()
     else {
         return Ok(());
     };
     let Some(following_file) = rfd::FileDialog::new()
-        .set_title("Selecionar arquivo de contas seguidas")
+        .set_title("팔로잉 데이터 파일 선택")
         .add_filter("JSON", &["json"])
         .pick_file()
     else {
@@ -1461,14 +1724,14 @@ fn import_followers(options: &LaunchOptions) -> anyhow::Result<()> {
     };
     anyhow::ensure!(
         !followers_files.is_empty() && followers_files.len() <= 20,
-        "Selecione de 1 a 20 arquivos."
+        "파일을 1~20개 선택하세요."
     );
     let mut followers = Vec::new();
     for file in followers_files {
         followers.extend(features::read_followers_file(&file, false)?);
-        anyhow::ensure!(followers.len() <= 200_000, "A lista excede 200 mil contas.");
+        anyhow::ensure!(followers.len() <= 200_000, "목록이 20만 개 계정을 초과합니다.");
     }
-    let following = features::read_followers_file(&following_file, true)?;
+    let following = features::read_followers_file(&following_file, true, options.config.language)?;
     anyhow::ensure!(following.len() <= 200_000, "A lista excede 200 mil contas.");
     options.vault.sync_follower_usernames(
         &options.config.active_account_id,
@@ -1483,7 +1746,7 @@ fn export_preferences(config: &AppConfig, secret: &str, confirm: &str) -> anyhow
 
     anyhow::ensure!(
         secret.chars().count() >= 8 && secret == confirm,
-        "Use uma senha de backup com pelo menos 8 caracteres e confirme-a."
+        "백업 비밀번호는 8자 이상이어야 하며 확인 입력과 일치해야 합니다."
     );
     let Some(path) = rfd::FileDialog::new()
         .add_filter("InstaFast Backup", &["ifbackup"])
@@ -1492,8 +1755,8 @@ fn export_preferences(config: &AppConfig, secret: &str, confirm: &str) -> anyhow
     else {
         return Ok(());
     };
-    anyhow::ensure!(!path.exists(), "Escolha um novo arquivo de backup.");
-    let temp = tempfile::tempdir_in(path.parent().context("Diretório de backup inválido.")?)?;
+    anyhow::ensure!(!path.exists(), "새 백업 파일을 선택하세요.");
+    let temp = tempfile::tempdir_in(path.parent().context("백업 폴더가 올바르지 않습니다.")?)?;
     let mut export_options = BackupExportOptions::new(secret, false, None);
     let mut filtered = AppConfig::default();
     apply_imported_preferences(&mut filtered, config);
@@ -1543,7 +1806,7 @@ fn check_chat_attempt(extra: &mut DesktopFeatures) -> anyhow::Result<()> {
         !extra
             .last_chat_attempt
             .is_some_and(|instant| instant.elapsed() < Duration::from_secs(2)),
-        "Aguarde antes de tentar novamente."
+        "다시 시도하기 전에 잠시 기다리세요."
     );
     extra.last_chat_attempt = Some(Instant::now());
     Ok(())
@@ -1554,10 +1817,10 @@ fn cancel_media(options: &LaunchOptions, id: i64) -> anyhow::Result<()> {
         .vault
         .downloads()
         .get_download(id)?
-        .context("Download não encontrado.")?;
+        .context("다운로드 항목을 찾을 수 없습니다.")?;
     anyhow::ensure!(
         job.account_id == options.config.active_account_id,
-        "Download não encontrado."
+        "다운로드 항목을 찾을 수 없습니다."
     );
     options.vault.cancel_download(id);
     Ok(())
@@ -1568,11 +1831,11 @@ fn queue_media_probe(
     browser: Option<&WebView>,
     proxy: EventLoopProxy<DesktopEvent>,
 ) -> anyhow::Result<()> {
-    let view = browser.context("Abra um post, Reel ou Story para salvar a mídia exibida.")?;
+    let view = browser.context("미디어를 저장하려면 게시물, 릴스 또는 스토리를 여세요.")?;
     let page = view.url()?;
     anyhow::ensure!(
         !options.is_demo && features::is_post_route(&page),
-        "Abra um post, Reel ou Story para salvar a mídia exibida."
+        "미디어를 저장하려면 게시물, 릴스 또는 스토리를 여세요."
     );
     let account = options.config.active_account_id.clone();
     view.evaluate_script_with_callback(features::MEDIA_SCRIPT, move |data| {
@@ -1593,11 +1856,11 @@ fn queue_displayed_media(options: &LaunchOptions, page: &str, data: &str) -> any
     items.retain(|item| crate::vault::downloads::is_displayed_media_url(&item.url));
     anyhow::ensure!(
         !items.is_empty(),
-        "Nenhuma mídia disponível neste conteúdo."
+        "이 콘텐츠에 저장할 수 있는 미디어가 없습니다."
     );
     let confirm = rfd::MessageDialog::new()
         .set_title("InstaFast Plus")
-        .set_description(format!("Salvar {} item(ns) da mídia exibida?", items.len()))
+        .set_description(format!("표시된 미디어 {}개를 저장할까요?", items.len()))
         .set_buttons(rfd::MessageButtons::OkCancel)
         .show();
     if confirm == rfd::MessageDialogResult::Ok {
@@ -1637,15 +1900,15 @@ fn process_local_media(
     use crate::vault::ffmpeg::{self, AudioFormat};
 
     let ffmpeg_bin = ffmpeg::resolve_ffmpeg(Some(&options.paths.state))
-        .context("Instale o FFmpeg ou defina INSTAFAST_FFMPEG para processar mídia.")?;
+        .context("미디어를 처리하려면 FFmpeg를 설치하거나 INSTAFAST_FFMPEG 경로를 지정하세요.")?;
     let Some(input) = rfd::FileDialog::new()
         .set_title(if mux {
-            "Escolher vídeo"
+            "동영상 선택"
         } else {
-            "Escolher mídia"
+            "미디어 선택"
         })
         .add_filter(
-            "Mídia",
+            "미디어",
             &["mp4", "mov", "webm", "mkv", "mp3", "m4a", "wav", "ogg"],
         )
         .pick_file()
@@ -1654,8 +1917,8 @@ fn process_local_media(
     };
     let audio = if mux {
         let Some(audio) = rfd::FileDialog::new()
-            .set_title("Escolher áudio")
-            .add_filter("Áudio", &["mp3", "m4a", "wav", "ogg", "aac", "opus"])
+            .set_title("오디오 선택")
+            .add_filter("오디오", &["mp3", "m4a", "wav", "ogg", "aac", "opus"])
             .pick_file()
         else {
             return Ok(());
@@ -1666,8 +1929,8 @@ fn process_local_media(
     };
     let extension = if mux { "mp4" } else { "mp3" };
     let Some(output) = rfd::FileDialog::new()
-        .set_title("Salvar mídia")
-        .add_filter("Arquivo de mídia", &[extension])
+        .set_title("미디어 저장")
+        .add_filter("미디어 파일", &[extension])
         .set_file_name(format!("instafast.{extension}"))
         .save_file()
     else {
@@ -1675,11 +1938,15 @@ fn process_local_media(
     };
     anyhow::ensure!(
         output.is_absolute() && !output.exists(),
-        "Escolha um novo arquivo de saída."
+        "새 출력 파일을 선택하세요."
     );
+    // `Language` is `Copy`; hoist it out of `options` so the spawned future owns
+    // everything it touches (`Runtime::spawn` requires `F: Send + 'static`, so
+    // the `&LaunchOptions` borrow cannot escape into the async block).
+    let lang = options.config.language;
     options.tokio_rt.spawn(async move {
         let result = async {
-            let parent = output.parent().context("Diretório de saída inválido.")?;
+            let parent = output.parent().context("출력 폴더가 올바르지 않습니다.")?;
             let temp = tempfile::tempdir_in(parent)?;
             let generated = temp.path().join(format!("media.{extension}"));
             if let Some(audio) = audio {
@@ -1854,10 +2121,7 @@ fn hydrate_anti_delete_to_browser(
                             || lower.contains("/v/t42")
                             || lower.contains("video_mp4");
                         let stripped = raw.strip_suffix("#if-video").unwrap_or(&raw).to_owned();
-                        (
-                            Some(stripped),
-                            Some(if is_vid { "video" } else { "image" }),
-                        )
+                        (Some(stripped), Some(if is_vid { "video" } else { "image" }))
                     }
                     None => (None, None),
                 };
@@ -1914,9 +2178,9 @@ fn handle_desktop_js_event(
                 ..Default::default()
             };
             if let Err(err) = options.vault.enqueue_download(req) {
-                extra.toast = format!("Erro ao baixar mídia: {err}");
+                extra.toast = format!("미디어 다운로드 오류: {err}");
             } else {
-                extra.toast = "Download iniciado...".to_owned();
+                extra.toast = "다운로드를 시작했습니다...".to_owned();
             }
         }
         JsEvent::AntiDeleteCapture {
@@ -1962,15 +2226,17 @@ fn handle_desktop_js_event(
                     &account_id,
                 );
             } else {
-                let _ = options.vault.record_direct_message(&RecordDirectMessageInput {
-                    account_id,
-                    thread_id,
-                    message_id,
-                    sender,
-                    content: text.unwrap_or_default(),
-                    media_url: stored_url,
-                    timestamp: now_ts,
-                });
+                let _ = options
+                    .vault
+                    .record_direct_message(&RecordDirectMessageInput {
+                        account_id,
+                        thread_id,
+                        message_id,
+                        sender,
+                        content: text.unwrap_or_default(),
+                        media_url: stored_url,
+                        timestamp: now_ts,
+                    });
             }
         }
         JsEvent::AntiViewOnceCapture {
@@ -2036,7 +2302,7 @@ fn handle_desktop_js_event(
         }
         JsEvent::CopyText { text, .. } => {
             let _ = copy_text_to_clipboard(&text);
-            extra.toast = "Copiado para a área de transferência.".to_owned();
+            extra.toast = "클립보드에 복사했습니다.".to_owned();
         }
         JsEvent::RequestChatUnlock { thread_id, .. } => {
             extra.selected_chat = Some(thread_id);
@@ -2053,7 +2319,7 @@ fn handle_desktop_js_event(
             ..
         } => {
             if !complete {
-                extra.followers_sync_status = "Sincronização incompleta.".to_owned();
+                extra.followers_sync_status = "동기화가 완료되지 않았습니다.".to_owned();
                 return;
             }
             let f_entries: Vec<SyncUserEntry> = if !follower_entries.is_empty() {
@@ -2084,7 +2350,7 @@ fn handle_desktop_js_event(
                     .record_snapshot_with_ids(&account_id, &f_entries, &g_entries)
             {
                 extra.followers_sync_status = format!(
-                    "Sincronizado: {} seguidores · {} seguindo · {} novos unfollows",
+                    "동기화 완료: 팔로워 {}명 · 팔로잉 {}명 · 신규 언팔로우 {}명",
                     f_entries.len(),
                     g_entries.len(),
                     res.unfollowed_me.len()
@@ -2093,6 +2359,56 @@ fn handle_desktop_js_event(
         }
         JsEvent::FollowersSyncProgress { message, .. } => {
             extra.followers_sync_status = message;
+        }
+        JsEvent::TargetFollowersSync {
+            target_username,
+            target_user_id,
+            followers,
+            following,
+        } => {
+            let f_len = followers.len();
+            let g_len = following.len();
+            match options.vault.record_target_snapshot(
+                &account_id,
+                &target_username,
+                target_user_id.as_deref(),
+                &followers,
+                &following,
+            ) {
+                Ok(diff) => {
+                    extra.target_sync_status = if diff.is_baseline {
+                        format!(
+                            "@{target_username}: {} ({f_len} / {g_len})",
+                            crate::core::i18n::tr(
+                                options.config.language,
+                                "Baseline salva",
+                                "Baseline saved",
+                            )
+                        )
+                    } else {
+                        format!(
+                            "@{target_username}: {f_len}/{g_len} · -{} / +{} / -{}",
+                            diff.unfollowed_target.len(),
+                            diff.new_followers.len(),
+                            diff.target_unfollowed.len()
+                        )
+                    };
+                }
+                Err(err) => {
+                    extra.target_sync_status = format!("@{target_username}: {err}");
+                }
+            }
+        }
+        JsEvent::TargetFollowersSyncProgress {
+            target_username,
+            message,
+            ..
+        } => {
+            extra.target_sync_status = if target_username.is_empty() {
+                message
+            } else {
+                format!("@{target_username}: {message}")
+            };
         }
         JsEvent::UnfollowResult {
             username,
@@ -2115,15 +2431,18 @@ fn handle_desktop_js_event(
             );
         }
         JsEvent::UnfollowProgress {
-            message,
-            running,
-            ..
+            message, running, ..
         } => {
             extra.unfollow_running = running;
             extra.unfollow_status = message;
         }
         JsEvent::ViewerProfileUpdate { .. } => {
-            hydrate_anti_delete_to_browser(&options.vault, browser, &extra.browser_nonce, &account_id);
+            hydrate_anti_delete_to_browser(
+                &options.vault,
+                browser,
+                &extra.browser_nonce,
+                &account_id,
+            );
         }
         JsEvent::IgProfileSearchResult {
             profiles, error, ..
@@ -2156,17 +2475,19 @@ fn handle_desktop_js_event(
                 posts_count,
                 error: auth_error,
             };
+            let lang = options.config.language;
             if auth_probe.found {
                 let (title, detail, is_alert) =
-                    evaluate_block_verdict(&auth_probe, &PublicProfileProbe::Skipped);
+                    evaluate_block_verdict(&auth_probe, &PublicProfileProbe::Skipped, lang);
                 extra.block_verdict = Some((title, detail, is_alert));
             } else {
                 let p = proxy.clone();
                 options.tokio_rt.spawn(async move {
                     let pub_probe =
-                        check_public_instagram_profile(&username, active_proxy.as_ref()).await;
+                        check_public_instagram_profile(&username, active_proxy.as_ref(), lang)
+                            .await;
                     let (title, detail, is_alert) =
-                        evaluate_block_verdict(&auth_probe, &pub_probe);
+                        evaluate_block_verdict(&auth_probe, &pub_probe, lang);
                     let _ = p.send_event(DesktopEvent::BlockVerdict {
                         title,
                         detail,
@@ -2276,11 +2597,16 @@ fn render_shell(
                             .into_iter().map(|row| row.username).collect::<Vec<_>>(),
                         "nonReciprocal": non_reciprocal,
                         "syncStatus": extra.followers_sync_status,
+                        "targetSyncStatus": extra.target_sync_status,
+                        "trackedTargets": options.vault.list_tracked_targets(account).unwrap_or_default(),
+                        "trackedTargetEvents": options.vault.list_tracked_target_events(account, None, None, 100).unwrap_or_default(),
                         "unfollowStatus": extra.unfollow_status,
                         "unfollowRunning": extra.unfollow_running,
                         "blockVerdict": extra.block_verdict.as_ref().map(|(t, d, a)| serde_json::json!({
                             "title": t, "detail": d, "alert": a
                         })),
+                        "anonymousProfile": extra.anonymous_profile,
+                        "anonymousProfileStatus": extra.anonymous_profile_status,
                     }),
                 )
             }
@@ -2307,6 +2633,8 @@ fn render_shell(
             if a.username_hint.trim().is_empty() {
                 if config.language == Language::En && a.display_name == "Principal" {
                     "Primary".to_owned()
+                } else if config.language == Language::Ko && a.display_name == "Principal" {
+                    "기본 계정".to_owned()
                 } else {
                     a.display_name.clone()
                 }
@@ -2317,6 +2645,8 @@ fn render_shell(
         .unwrap_or_else(|| {
             if config.language == Language::En {
                 "Primary".to_owned()
+            } else if config.language == Language::Ko {
+                "기본 계정".to_owned()
             } else {
                 "Principal".to_owned()
             }
@@ -2335,8 +2665,15 @@ fn render_shell(
         "toast": extra.toast,
         "profileSearch": extra.profile_search_results,
         "profileSearchError": extra.profile_search_error,
+        "updateModal": extra.update_info.as_ref().map(|u| serde_json::json!({
+            "current": u.current_version,
+            "latest": u.latest_version,
+            "notes": u.release_notes,
+            "installing": extra.update_installing,
+            "error": extra.update_error,
+        })),
         "closeToTray": config.close_to_tray, "startInTray": config.start_minimized_to_tray,
-        "lang": if config.language == Language::En { "en" } else { "pt-BR" }
+        "lang": config.language.code()
     });
     report(shell.evaluate_script(&format!("render({state})")));
 }
