@@ -620,6 +620,9 @@ pub enum UiAction {
     RemoveTrackedTarget {
         target_username: String,
     },
+    ViewProfileAnonymously {
+        username: String,
+    },
     StartAutoUnfollow {
         delay_min_secs: u32,
         delay_max_secs: u32,

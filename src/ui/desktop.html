@@ -388,10 +388,25 @@
         <form id="block-check-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <input name="username" placeholder="@username" maxlength="64" required style="flex:1;min-width:180px;">
           <button class="if-btn primary" data-label="Verificar|Check"></button>
+          <button type="button" id="view-anon-btn" class="if-btn" data-label="Ver sem login|View anonymously"></button>
         </form>
         <div id="block-verdict-box" hidden style="padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-top:6px;">
           <strong id="block-verdict-title" style="display:block;margin-bottom:4px;"></strong>
           <p id="block-verdict-detail" style="font-size:13px;white-space:pre-line;color:var(--text-2);"></p>
+        </div>
+        <p id="anon-profile-status" hidden style="font-size:13px;color:var(--text-2);margin-top:6px;"></p>
+        <div id="anon-profile-box" hidden style="padding:12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);margin-top:6px;display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;gap:10px;align-items:center;">
+            <img id="anon-profile-avatar" hidden alt="" style="width:48px;height:48px;border-radius:50%;object-fit:cover;">
+            <div style="flex:1;min-width:0;">
+              <strong id="anon-profile-name" style="display:block;"></strong>
+              <span id="anon-profile-counts" style="font-size:12px;color:var(--text-2);"></span>
+            </div>
+            <button type="button" id="anon-profile-open" class="if-mini-btn primary" data-label="Abrir no navegador|Open in browser"></button>
+          </div>
+          <p id="anon-profile-bio" hidden style="font-size:13px;white-space:pre-line;"></p>
+          <p id="anon-profile-note" hidden style="font-size:12px;color:var(--text-2);"></p>
+          <ul id="anon-profile-posts"></ul>
         </div>
       </section>
       <section class="if-sec">
@@ -626,6 +641,10 @@
   });
   form('profile', 'open_profile');
   form('block-check-form', 'check_block_status');
+  el('view-anon-btn').onclick = () => {
+    const username = el('block-check-form').elements.username.value.trim();
+    if (username) send('view_profile_anonymously', { username });
+  };
   form('target-track-form', 'sync_target_followers');
   form('export-prefs', 'export_preferences');
   form('import-prefs', 'import_preferences');
@@ -741,6 +760,41 @@
         el('block-verdict-detail').textContent = state.followers.blockVerdict.detail;
       } else {
         el('block-verdict-box').hidden = true;
+      }
+      el('anon-profile-status').hidden = !state.followers.anonymousProfileStatus;
+      el('anon-profile-status').textContent = state.followers.anonymousProfileStatus || '';
+      if (state.followers.anonymousProfile) {
+        const p = state.followers.anonymousProfile;
+        el('anon-profile-box').hidden = false;
+        el('anon-profile-name').textContent = (p.full_name ? p.full_name + ' ' : '') + '(@' + p.username + ')' + (p.is_verified ? ' ✓' : '');
+        const parts = [];
+        if (p.followers_text) parts.push(p.followers_text + ' ' + (english ? 'followers' : 'seguidores'));
+        if (p.following_text) parts.push(p.following_text + ' ' + (english ? 'following' : 'seguindo'));
+        if (p.posts_text) parts.push(p.posts_text + ' ' + (english ? 'posts' : 'publicações'));
+        if (p.is_private === true) parts.push(english ? 'Private' : 'Privada');
+        if (p.is_private === false) parts.push(english ? 'Public' : 'Pública');
+        el('anon-profile-counts').textContent = parts.join(' · ');
+        el('anon-profile-avatar').hidden = !p.avatar_url;
+        if (p.avatar_url) el('anon-profile-avatar').src = p.avatar_url;
+        el('anon-profile-bio').hidden = !p.biography;
+        el('anon-profile-bio').textContent = p.biography || '';
+        el('anon-profile-note').hidden = !p.note;
+        el('anon-profile-note').textContent = p.note || '';
+        el('anon-profile-open').onclick = () => send('open_external_url', { url: p.profile_url });
+        el('anon-profile-posts').replaceChildren(...(p.posts || []).map(post => {
+          const li = document.createElement('li');
+          const txt = document.createElement('span');
+          txt.textContent = (post.is_video ? '[Video] ' : '[Post] ') + (post.caption || post.shortcode);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'if-mini-btn';
+          btn.textContent = english ? 'Open' : 'Abrir';
+          btn.onclick = () => send('open_external_url', { url: post.post_url });
+          li.append(txt, btn);
+          return li;
+        }));
+      } else {
+        el('anon-profile-box').hidden = true;
       }
       el('non-reciprocal-list').replaceChildren(...(state.followers.nonReciprocal || []).map(name => {
         const li = document.createElement('li');

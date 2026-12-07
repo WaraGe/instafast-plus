@@ -298,6 +298,16 @@ impl FollowersDrawer {
         );
         block_check_btn.add_css_class("if-btn-primary");
 
+        let view_anon_btn = Button::with_label(
+            i18n::tr(lang, "Ver sem login", "View anonymously")
+        );
+        view_anon_btn.add_css_class("if-btn-secondary");
+        view_anon_btn.set_tooltip_text(Some(i18n::tr(
+            lang,
+            "Abre o perfil em sessão anônima (sem cookies) para visualizar perfis públicos mesmo se você foi bloqueado.",
+            "Opens the profile in an anonymous (zero-cookie) session so you can view public profiles even if you were blocked.",
+        )));
+
         let block_check_box = GtkBox::new(Orientation::Vertical, 3);
         block_check_box.set_visible(false);
         block_check_box.set_margin_top(4);
@@ -356,8 +366,40 @@ impl FollowersDrawer {
             block_check_entry.connect_activate(move |_| run());
         }
 
+        {
+            let entry = block_check_entry.clone();
+            let tx = action_tx.clone();
+            let title_lbl = block_check_title.clone();
+            let detail_lbl = block_check_detail.clone();
+            let res_box = block_check_box.clone();
+            view_anon_btn.connect_clicked(move |_| {
+                let raw = entry.text().trim().trim_start_matches('@').to_owned();
+                let valid = !raw.is_empty()
+                    && raw.len() <= 30
+                    && raw
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
+                if !valid {
+                    title_lbl.set_text(i18n::tr(
+                        lang,
+                        "Nome de usuário inválido",
+                        "Invalid username",
+                    ));
+                    detail_lbl.set_text(i18n::tr(
+                        lang,
+                        "Digite apenas o @usuario (letras, números, ponto ou _).",
+                        "Enter only the @username (letters, numbers, dot, or _).",
+                    ));
+                    res_box.set_visible(true);
+                    return;
+                }
+                let _ = tx.try_send(UiAction::ViewProfileAnonymously { username: raw });
+            });
+        }
+
         block_row.append(&block_check_entry);
         block_row.append(&block_check_btn);
+        block_row.append(&view_anon_btn);
         block_card.append(&block_hdr);
         block_card.append(&block_row);
         block_card.append(&block_check_box);

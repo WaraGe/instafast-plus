@@ -32,7 +32,8 @@ use crate::ipc::{
 use crate::mods::compile_all;
 use crate::mods::demo_sandbox::build_demo_html;
 use crate::ui::block_checker::{
-    AuthProfileProbe, PublicProfileProbe, check_public_instagram_profile, evaluate_block_verdict,
+    AuthProfileProbe, PublicProfilePreview, PublicProfileProbe, check_public_instagram_profile,
+    evaluate_block_verdict, fetch_public_profile_preview,
 };
 use crate::ui::{LaunchOptions, desktop_features as features};
 use crate::vault::{
@@ -72,6 +73,7 @@ enum DesktopEvent {
         detail: String,
         is_alert: bool,
     },
+    AnonymousProfileLoaded(Result<PublicProfilePreview, String>),
     UpdateAvailable(crate::core::updater::UpdateInfo),
     UpdateInstallResult(Result<(), String>),
 }
@@ -93,6 +95,8 @@ struct DesktopFeatures {
     unfollow_status: String,
     unfollow_running: bool,
     block_verdict: Option<(String, String, bool)>,
+    anonymous_profile: Option<PublicProfilePreview>,
+    anonymous_profile_status: String,
     profile_search_results: Vec<IgSearchProfile>,
     profile_search_error: Option<String>,
     update_info: Option<crate::core::updater::UpdateInfo>,
@@ -223,6 +227,12 @@ enum Action {
     CancelTargetFollowersSync,
     RemoveTrackedTarget {
         target_username: String,
+    },
+    ViewProfileAnonymously {
+        username: String,
+    },
+    OpenExternalUrl {
+        url: String,
     },
 }
 
@@ -608,6 +618,46 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                             .remove_tracked_target(account, &target_username)
                             .map_err(|err| err.to_string())
                     }
+                    Action::ViewProfileAnonymously { username } if !lock.is_locked() => {
+                        let clean = username
+                            .trim()
+                            .trim_start_matches("https://www.instagram.com/")
+                            .trim_start_matches("https://instagram.com/")
+                            .trim_matches('/')
+                            .trim_start_matches('@')
+                            .to_ascii_lowercase();
+                        if !clean.is_empty() {
+                            let lang = options.config.language;
+                            extra.anonymous_profile = None;
+                            extra.anonymous_profile_status = format!(
+                                "{} @{clean}...",
+                                crate::core::i18n::tr(
+                                    lang,
+                                    "Carregando perfil público sem login",
+                                    "Loading public profile anonymously",
+                                )
+                            );
+                            let active_proxy = options
+                                .config
+                                .active_account()
+                                .map(|a| a.proxy.clone())
+                                .filter(|p| p.enabled);
+                            let p = proxy.clone();
+                            options.tokio_rt.spawn(async move {
+                                let res = fetch_public_profile_preview(
+                                    &clean,
+                                    active_proxy.as_ref(),
+                                    lang,
+                                )
+                                .await;
+                                let _ = p.send_event(DesktopEvent::AnonymousProfileLoaded(res));
+                            });
+                        }
+                        Ok(())
+                    }
+                    Action::OpenExternalUrl { url } if !lock.is_locked() => {
+                        crate::ipc::open_external_url(&url).map_err(|err| err.to_string())
+                    }
                     Action::StartUnfollow { usernames } if !lock.is_locked() => {
                         let acc = options.config.active_account_id.clone();
                         let all_targets = options
@@ -953,6 +1003,19 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                 is_alert,
             }) => {
                 extra.block_verdict = Some((title, detail, is_alert));
+                refresh = true;
+            }
+            Event::UserEvent(DesktopEvent::AnonymousProfileLoaded(res)) => {
+                match res {
+                    Ok(preview) => {
+                        extra.anonymous_profile_status.clear();
+                        extra.anonymous_profile = Some(preview);
+                    }
+                    Err(err) => {
+                        extra.anonymous_profile = None;
+                        extra.anonymous_profile_status = err;
+                    }
+                }
                 refresh = true;
             }
             Event::UserEvent(DesktopEvent::UpdateAvailable(info)) => {
@@ -1324,6 +1387,8 @@ fn apply_action(
         | Action::SyncTargetFollowers { .. }
         | Action::CancelTargetFollowersSync
         | Action::RemoveTrackedTarget { .. }
+        | Action::ViewProfileAnonymously { .. }
+        | Action::OpenExternalUrl { .. }
         | Action::StartUnfollow { .. }
         | Action::PauseUnfollow
         | Action::ResumeUnfollow
@@ -2556,6 +2621,8 @@ fn render_shell(
                         "blockVerdict": extra.block_verdict.as_ref().map(|(t, d, a)| serde_json::json!({
                             "title": t, "detail": d, "alert": a
                         })),
+                        "anonymousProfile": extra.anonymous_profile,
+                        "anonymousProfileStatus": extra.anonymous_profile_status,
                     }),
                 )
             }

@@ -20,7 +20,8 @@ use crate::ipc::{
 use crate::mods::themes;
 use crate::ui::accounts_drawer::AccountsDrawer;
 use crate::ui::block_checker::{
-    AuthProfileProbe, PublicProfileProbe, check_public_instagram_profile, evaluate_block_verdict,
+    AuthProfileProbe, PublicProfilePreview, PublicProfileProbe, check_public_instagram_profile,
+    evaluate_block_verdict, fetch_public_profile_preview,
 };
 use crate::ui::command_palette::CommandPalette;
 use crate::ui::downloads_drawer::DownloadsDrawer;
@@ -1985,6 +1986,7 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
         let tray_c = tray.clone();
         let counters_c = counters.clone();
         let toast_fn = show_toast.clone();
+        let rt_act = tokio_rt.clone();
 
         glib::MainContext::default().spawn_local(async move {
             while let Ok(action) = action_rx.recv().await {
@@ -2455,6 +2457,14 @@ pub fn build_window(app: &Application, opts: LaunchOptions) -> ApplicationWindow
                             f_drawer.set_target_sync_status(&err.to_string());
                         } else {
                             f_drawer.refresh_targets();
+                        }
+                    }
+                    UiAction::ViewProfileAnonymously { username } => {
+                        let clean = username.trim().trim_start_matches('@').to_ascii_lowercase();
+                        if !clean.is_empty() {
+                            let c = cfg.borrow().clone();
+                            let proxy = active_account_proxy(&c);
+                            open_anonymous_profile_window(&clean, c.language, proxy, &rt_act);
                         }
                     }
                     UiAction::StartAutoUnfollow {
@@ -4526,6 +4536,356 @@ fn setup_gtk_update_modal(
             backdrop_show.set_visible(true);
         }
     });
+}
+
+fn open_anonymous_profile_window(
+    username: &str,
+    lang: crate::core::config::Language,
+    proxy: Option<ProxyConfig>,
+    tokio_rt: &Arc<tokio::runtime::Runtime>,
+) {
+    use webkit6::prelude::*;
+    use webkit6::{
+        HardwareAccelerationPolicy, NetworkProxyMode, NetworkProxySettings, NetworkSession,
+        Settings, UserContentInjectedFrames, UserContentManager, UserScript,
+        UserScriptInjectionTime, UserStyleLevel, UserStyleSheet, WebView,
+    };
+
+    let clean = username.trim().trim_start_matches('@').to_ascii_lowercase();
+    let profile_url = format!("https://www.instagram.com/{clean}/");
+
+    let win = gtk4::Window::builder()
+        .title(format!(
+            "{} · @{clean}",
+            i18n::tr(lang, "Perfil sem login", "Anonymous Profile")
+        ))
+        .default_width(940)
+        .default_height(740)
+        .build();
+    win.add_css_class("if-window");
+
+    let root = GtkBox::new(Orientation::Vertical, 0);
+
+    // Top bar
+    let bar = GtkBox::new(Orientation::Horizontal, 8);
+    bar.set_margin_start(12);
+    bar.set_margin_end(12);
+    bar.set_margin_top(10);
+    bar.set_margin_bottom(10);
+
+    let badge = Label::new(Some(&format!(
+        "{} · @{clean}",
+        i18n::tr(
+            lang,
+            "Sessão anônima (sem cookies)",
+            "Anonymous session (zero cookies)"
+        )
+    )));
+    badge.add_css_class("if-card-title");
+    badge.set_hexpand(true);
+    badge.set_halign(Align::Start);
+
+    let btn_back_profile = Button::with_label(i18n::tr(lang, "← Perfil", "← Profile"));
+    btn_back_profile.add_css_class("if-btn-secondary");
+
+    let btn_webview = Button::with_label(i18n::tr(lang, "WebView anônimo", "Anonymous WebView"));
+    btn_webview.add_css_class("if-tab-btn");
+    btn_webview.add_css_class("active");
+
+    let btn_summary = Button::with_label(i18n::tr(lang, "Resumo público", "Public Summary"));
+    btn_summary.add_css_class("if-tab-btn");
+
+    let btn_reload = Button::with_label(i18n::tr(lang, "Recarregar", "Reload"));
+    btn_reload.add_css_class("if-btn-secondary");
+
+    let btn_browser = Button::with_label(i18n::tr(lang, "Abrir no navegador", "Open in browser"));
+    btn_browser.add_css_class("if-btn-secondary");
+
+    bar.append(&btn_back_profile);
+    bar.append(&badge);
+    bar.append(&btn_webview);
+    bar.append(&btn_summary);
+    bar.append(&btn_reload);
+    bar.append(&btn_browser);
+    root.append(&bar);
+
+    let info_hint = Label::new(Some(i18n::tr(
+        lang,
+        "Posts e Reels públicos abrem pelo embed oficial sem login. Stories exigem uma conta logada (use o menu Contas para adicionar uma conta secundária).",
+        "Public posts and Reels open via Instagram's official public embed without login. Stories require a logged-in account (use the Accounts menu to add a secondary account).",
+    )));
+    info_hint.add_css_class("if-muted-label");
+    info_hint.set_halign(Align::Start);
+    info_hint.set_wrap(true);
+    info_hint.set_margin_start(12);
+    info_hint.set_margin_end(12);
+    info_hint.set_margin_bottom(6);
+    root.append(&info_hint);
+
+    let stack = Stack::new();
+    stack.set_vexpand(true);
+    stack.set_hexpand(true);
+
+    // Page 1: Ephemeral zero-cookie WebKitGTK WebView
+    let session = NetworkSession::new_ephemeral();
+    if let Some(proxy_cfg) = proxy.as_ref()
+        && let Some(uri) = proxy_cfg.to_uri()
+    {
+        let proxy_settings = NetworkProxySettings::new(Some(&uri), &[]);
+        session.set_proxy_settings(NetworkProxyMode::Custom, Some(&proxy_settings));
+    }
+    let ucm = UserContentManager::new();
+    let anon_css = UserStyleSheet::new(
+        "div[role='dialog'] a[href*='/accounts/login'] { opacity: 0.9; }",
+        UserContentInjectedFrames::TopFrame,
+        UserStyleLevel::User,
+        &[],
+        &[],
+    );
+    ucm.add_style_sheet(&anon_css);
+
+    // Route clicks on public post/reel grid items to Instagram's official public embed
+    // endpoint so photos, videos, and captions open without triggering the login modal.
+    let anon_embed_script = UserScript::new(
+        r#"(function() {
+            if (window.__ifAnonEmbedHooked) return;
+            window.__ifAnonEmbedHooked = true;
+            document.addEventListener('click', function(ev) {
+                var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+                if (!a) return;
+                var href = a.getAttribute('href') || '';
+                if (href.indexOf('/embed') !== -1) return;
+                var m = href.match(/^(?:https?:\/\/(?:www\.)?instagram\.com)?\/(?:[^\/?#]+\/)?(p|reel|tv)\/([A-Za-z0-9_-]+)/);
+                if (!m) return;
+                ev.preventDefault();
+                ev.stopPropagation();
+                if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+                var kind = m[1];
+                var code = m[2];
+                var target = kind === 'reel'
+                    ? 'https://www.instagram.com/reel/' + code + '/embed/'
+                    : 'https://www.instagram.com/p/' + code + '/embed/captioned/';
+                window.location.href = target;
+            }, true);
+        })();"#,
+        UserContentInjectedFrames::TopFrame,
+        UserScriptInjectionTime::Start,
+        &[],
+        &[],
+    );
+    ucm.add_script(&anon_embed_script);
+
+    let settings = Settings::new();
+    settings.set_enable_javascript(true);
+    settings.set_enable_smooth_scrolling(true);
+    settings.set_enable_media(true);
+    settings.set_enable_mediasource(true);
+    settings.set_user_agent(Some(
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+    ));
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_some() {
+        settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
+    }
+
+    let wv = WebView::builder()
+        .network_session(&session)
+        .user_content_manager(&ucm)
+        .settings(&settings)
+        .hexpand(true)
+        .vexpand(true)
+        .build();
+    wv.load_uri(&profile_url);
+    stack.add_named(&wv, Some("webview"));
+
+    // Page 2: Public Summary card (works even when Instagram shows a login wall in WebView)
+    let summary_box = GtkBox::new(Orientation::Vertical, 10);
+    summary_box.set_margin_start(20);
+    summary_box.set_margin_end(20);
+    summary_box.set_margin_top(16);
+    summary_box.set_margin_bottom(20);
+
+    let summary_status = Label::new(Some(i18n::tr(
+        lang,
+        "Carregando dados públicos sem login...",
+        "Loading public profile data without login...",
+    )));
+    summary_status.add_css_class("if-muted-label");
+    summary_status.set_halign(Align::Start);
+    summary_status.set_wrap(true);
+    summary_box.append(&summary_status);
+
+    let summary_content = GtkBox::new(Orientation::Vertical, 8);
+    summary_box.append(&summary_content);
+
+    let summary_scroll = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .vscrollbar_policy(gtk4::PolicyType::Automatic)
+        .vexpand(true)
+        .child(&summary_box)
+        .build();
+    stack.add_named(&summary_scroll, Some("summary"));
+    stack.set_visible_child_name("webview");
+    root.append(&stack);
+
+    {
+        let st = stack.clone();
+        let b1 = btn_webview.clone();
+        let b2 = btn_summary.clone();
+        btn_webview.connect_clicked(move |_| {
+            st.set_visible_child_name("webview");
+            b1.add_css_class("active");
+            b2.remove_css_class("active");
+        });
+    }
+    {
+        let st = stack.clone();
+        let b1 = btn_webview.clone();
+        let b2 = btn_summary.clone();
+        btn_summary.connect_clicked(move |_| {
+            st.set_visible_child_name("summary");
+            b2.add_css_class("active");
+            b1.remove_css_class("active");
+        });
+    }
+    {
+        let wv_b = wv.clone();
+        let url_b = profile_url.clone();
+        let st = stack.clone();
+        let b1 = btn_webview.clone();
+        let b2 = btn_summary.clone();
+        btn_back_profile.connect_clicked(move |_| {
+            st.set_visible_child_name("webview");
+            b1.add_css_class("active");
+            b2.remove_css_class("active");
+            wv_b.load_uri(&url_b);
+        });
+    }
+    {
+        let wv_r = wv.clone();
+        btn_reload.connect_clicked(move |_| {
+            wv_r.reload();
+        });
+    }
+    {
+        let url_ext = profile_url.clone();
+        btn_browser.connect_clicked(move |_| {
+            let _ = open_external_url(&url_ext);
+        });
+    }
+
+    // Fetch public profile summary in background (zero cookies)
+    let (tx, rx) = async_channel::bounded::<Result<PublicProfilePreview, String>>(1);
+    let uname = clean.clone();
+    tokio_rt.spawn(async move {
+        let res = fetch_public_profile_preview(&uname, proxy.as_ref(), lang).await;
+        let _ = tx.send(res).await;
+    });
+    glib::MainContext::default().spawn_local(async move {
+        match rx.recv().await {
+            Ok(Ok(preview)) => {
+                summary_status.set_visible(false);
+                let header = if let Some(name) = preview.full_name.as_deref() {
+                    format!("{name} (@{})", preview.username)
+                } else {
+                    format!("@{}", preview.username)
+                };
+                let title_lbl = Label::new(Some(&header));
+                title_lbl.add_css_class("if-drawer-title");
+                title_lbl.set_halign(Align::Start);
+                title_lbl.set_wrap(true);
+                summary_content.append(&title_lbl);
+
+                let mut meta_parts = Vec::new();
+                if let Some(f) = preview.followers_text.as_deref() {
+                    meta_parts.push(format!(
+                        "{f} {}",
+                        i18n::tr(lang, "seguidores", "followers")
+                    ));
+                }
+                if let Some(g) = preview.following_text.as_deref() {
+                    meta_parts.push(format!(
+                        "{g} {}",
+                        i18n::tr(lang, "seguindo", "following")
+                    ));
+                }
+                if let Some(p) = preview.posts_text.as_deref() {
+                    meta_parts.push(format!(
+                        "{p} {}",
+                        i18n::tr(lang, "publicações", "posts")
+                    ));
+                }
+                if let Some(priv_flag) = preview.is_private {
+                    meta_parts.push(if priv_flag {
+                        i18n::tr(lang, "Conta privada", "Private account").to_owned()
+                    } else {
+                        i18n::tr(lang, "Conta pública", "Public account").to_owned()
+                    });
+                }
+                if !meta_parts.is_empty() {
+                    let meta_lbl = Label::new(Some(&meta_parts.join("  ·  ")));
+                    meta_lbl.add_css_class("if-card-title");
+                    meta_lbl.set_halign(Align::Start);
+                    meta_lbl.set_wrap(true);
+                    summary_content.append(&meta_lbl);
+                }
+                if let Some(bio) = preview.biography.as_deref() {
+                    let bio_lbl = Label::new(Some(bio));
+                    bio_lbl.set_halign(Align::Start);
+                    bio_lbl.set_wrap(true);
+                    bio_lbl.set_selectable(true);
+                    summary_content.append(&bio_lbl);
+                }
+                if let Some(note) = preview.note.as_deref() {
+                    let note_lbl = Label::new(Some(note));
+                    note_lbl.add_css_class("if-muted-label");
+                    note_lbl.set_halign(Align::Start);
+                    note_lbl.set_wrap(true);
+                    summary_content.append(&note_lbl);
+                }
+                if !preview.posts.is_empty() {
+                    let posts_hdr = Label::new(Some(i18n::tr(
+                        lang,
+                        "Publicações públicas recentes:",
+                        "Recent public posts:",
+                    )));
+                    posts_hdr.add_css_class("if-card-title");
+                    posts_hdr.set_halign(Align::Start);
+                    posts_hdr.set_margin_top(8);
+                    summary_content.append(&posts_hdr);
+
+                    for post in preview.posts {
+                        let row = GtkBox::new(Orientation::Horizontal, 8);
+                        row.add_css_class("if-list-row");
+                        let text = post
+                            .caption
+                            .as_deref()
+                            .unwrap_or(&post.shortcode);
+                        let prefix = if post.is_video { "[Video] " } else { "[Post] " };
+                        let lbl = Label::new(Some(&format!("{prefix}{text}")));
+                        lbl.set_hexpand(true);
+                        lbl.set_halign(Align::Start);
+                        lbl.set_wrap(true);
+                        let open_btn = Button::with_label(i18n::tr(lang, "Abrir", "Open"));
+                        open_btn.add_css_class("if-btn-secondary");
+                        let post_url = post.post_url.clone();
+                        open_btn.connect_clicked(move |_| {
+                            let _ = open_external_url(&post_url);
+                        });
+                        row.append(&lbl);
+                        row.append(&open_btn);
+                        summary_content.append(&row);
+                    }
+                }
+            }
+            Ok(Err(err)) => {
+                summary_status.set_text(&err);
+            }
+            Err(_) => {}
+        }
+    });
+
+    win.set_child(Some(&root));
+    win.present();
 }
 
 #[cfg(test)]
