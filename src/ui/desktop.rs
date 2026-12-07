@@ -840,6 +840,8 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         let mut next = options.config.clone();
                         next.language = if language == "pt-BR" || language == "pt_br" {
                             Language::PtBr
+                        } else if language == "ko" || language == "ko-KR" {
+                            Language::Ko
                         } else {
                             Language::En
                         };
@@ -2003,8 +2005,8 @@ fn open_external(url: &str, clean_links: bool) {
 fn build_tray(proxy: EventLoopProxy<DesktopEvent>) -> anyhow::Result<TrayIcon> {
     let menu = Menu::new();
     let show = MenuItem::new("InstaFast Plus", true, None);
-    let lock = MenuItem::new("Ocultar / Hide", true, None);
-    let quit = MenuItem::new("Sair / Quit", true, None);
+    let lock = MenuItem::new("숨기기", true, None);
+    let quit = MenuItem::new("종료", true, None);
     menu.append_items(&[&show, &lock, &quit])?;
     let show = show.id().clone();
     let lock = lock.id().clone();
