@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::core::config::{ProxyConfig, ProxyKind};
 
 const RELEASES_LATEST_API: &str =
-    "https://api.github.com/repos/lucasapolinarioo/instafast-plus/releases/latest";
+    "https://api.github.com/repos/WaraGe/instafast-plus/releases/latest";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UpdateInfo {
@@ -296,7 +296,9 @@ fn install_staged_package(
         escape_ps(pkg_path),
         escape_ps(&extract_dir)
     );
-    let status = std::process::Command::new("powershell")
+    let status = { let mut cmd = std::process::Command::new("powershell");
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); cmd }
         .args(["-NoProfile", "-NonInteractive", "-Command", &ps_extract])
         .status()
         .context("failed to run PowerShell Expand-Archive")?;
@@ -313,7 +315,9 @@ fn install_staged_package(
         escape_ps(&current_exe)
     );
     std::fs::write(&script_path, script)?;
-    std::process::Command::new("powershell")
+    { let mut cmd = std::process::Command::new("powershell");
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); cmd }
         .args([
             "-NoProfile",
             "-WindowStyle",
