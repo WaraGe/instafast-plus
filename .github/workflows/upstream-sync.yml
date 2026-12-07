@@ -118,6 +118,8 @@ jobs:
 
           p = Path("src/ui/desktop.rs")
           data = p.read_text(encoding="utf-8")
+          data = data.replace('MenuItem::new("Ocultar / Hide", true, None)', 'MenuItem::new("숨기기", true, None)')
+          data = data.replace('MenuItem::new("Sair / Quit", true, None)', 'MenuItem::new("종료", true, None)')
           data = data.replace("features::read_followers_file(&file, false)?", "features::read_followers_file(&file, false, Language::Ko)?")
           p.write_text(data, encoding="utf-8")
 
