@@ -267,8 +267,16 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
     }
     let mut event_loop = EventLoopBuilder::<DesktopEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    let window_icon = image::load_from_memory(include_bytes!("../../assets/icon-512.png"))
+        .ok()
+        .and_then(|img| {
+            let rgba = img.thumbnail(64, 64).into_rgba8();
+            let (w, h) = rgba.dimensions();
+            tao::window::Icon::from_rgba(rgba.into_raw(), w, h).ok()
+        });
     let window = WindowBuilder::new()
         .with_title("InstaFast Plus")
+        .with_window_icon(window_icon)
         .with_inner_size(LogicalSize::new(
             options.config.window_width,
             options.config.window_height,
@@ -669,7 +677,7 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         Ok(())
                     }
                     Action::OpenExternalUrl { url } if !lock.is_locked() => {
-                        crate::ipc::open_external_url(&url).map_err(|err| err.to_string())
+                        crate::ipc::open_external_url(&url).map_err(anyhow::Error::msg)
                     }
                     Action::StartUnfollow { usernames } if !lock.is_locked() => {
                         let acc = options.config.active_account_id.clone();
@@ -1662,6 +1670,8 @@ fn build_browser(
         .with_new_window_req_handler(move |url, _| {
             if instagram_url(&url) {
                 let _ = proxy.send_event(DesktopEvent::Instance(InstanceCommand::Open(url)));
+            } else if open_links {
+                open_external(&url, clean_links);
             }
             NewWindowResponse::Deny
         })

@@ -1,5 +1,7 @@
 //! CLI, single-instance handoff, vault initialization, and platform UI startup.
 
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use clap::{Arg, Command};
 #[cfg(target_os = "linux")]
 use gtk4::prelude::*;

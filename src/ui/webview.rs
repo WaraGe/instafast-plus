@@ -643,7 +643,7 @@ fn build_account_view_set(
         let open_ext = open_external_flag.clone();
         let clean_flag = clean_urls_flag.clone();
         let tx = js_tx.clone();
-        webview.connect_decide_policy(move |_, decision: &PolicyDecision, kind| {
+        webview.connect_decide_policy(move |wv, decision: &PolicyDecision, kind| {
             if !matches!(
                 kind,
                 PolicyDecisionType::NavigationAction | PolicyDecisionType::NewWindowAction
@@ -656,11 +656,6 @@ fn build_account_view_set(
             let Some(action) = nav.navigation_action() else {
                 return false;
             };
-            let is_user_link = action.navigation_type() == NavigationType::LinkClicked
-                || (kind == PolicyDecisionType::NewWindowAction && action.is_user_gesture());
-            if !is_user_link {
-                return false;
-            }
             let Some(uri) = action.request().and_then(|r| r.uri()).map(|u| u.to_string()) else {
                 return false;
             };
@@ -669,6 +664,28 @@ fn build_account_view_set(
                 || uri.starts_with("blob:")
                 || uri.starts_with("data:")
             {
+                return false;
+            }
+            if kind == PolicyDecisionType::NewWindowAction {
+                if is_instagram_internal_url(&uri) {
+                    decision.ignore();
+                    wv.load_uri(&uri);
+                    return true;
+                }
+                if !is_embedded_auth_or_challenge_url(&uri) && is_safe_external_url(&uri) {
+                    let final_url = if clean_flag.get() {
+                        clean_url(&uri)
+                    } else {
+                        uri
+                    };
+                    decision.ignore();
+                    let _ = tx.try_send(JsEvent::OpenExternalUrl { url: final_url });
+                    return true;
+                }
+                return false;
+            }
+            let is_user_link = action.navigation_type() == NavigationType::LinkClicked;
+            if !is_user_link {
                 return false;
             }
             if is_instagram_internal_url(&uri) || is_embedded_auth_or_challenge_url(&uri) {
@@ -685,6 +702,26 @@ fn build_account_view_set(
                 return true;
             }
             false
+        });
+    }
+    // Fallback for Story link stickers / JS `window.open(...)` that reach `create` directly.
+    {
+        let clean_flag = clean_urls_flag.clone();
+        let tx = js_tx.clone();
+        webview.connect_create(move |wv, action| {
+            if let Some(uri) = action.request().and_then(|r| r.uri()).map(|u| u.to_string()) {
+                if is_instagram_internal_url(&uri) {
+                    wv.load_uri(&uri);
+                } else if !is_embedded_auth_or_challenge_url(&uri) && is_safe_external_url(&uri) {
+                    let final_url = if clean_flag.get() {
+                        clean_url(&uri)
+                    } else {
+                        uri
+                    };
+                    let _ = tx.try_send(JsEvent::OpenExternalUrl { url: final_url });
+                }
+            }
+            None
         });
     }
 
