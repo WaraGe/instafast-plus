@@ -59,10 +59,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/lucasapolinarioo/instafast-plus.git
-          git fetch upstream --tags
+          # Fetch upstream tag into a separate namespace: fork release tags may differ.
+          git fetch --no-tags upstream "refs/tags/$UPSTREAM_TAG:refs/upstream-tags/$UPSTREAM_TAG"
 
           old_head="$(git rev-parse HEAD)"
-          target="$(git rev-parse "refs/tags/$UPSTREAM_TAG^{commit}")"
+          target="$(git rev-parse "refs/upstream-tags/$UPSTREAM_TAG^{commit}")"
 
           if git merge-base --is-ancestor "$target" "$old_head"; then
             echo "Upstream $UPSTREAM_TAG already merged; running compatibility fixes and tests."
