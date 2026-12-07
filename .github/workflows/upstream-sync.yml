@@ -140,6 +140,19 @@ jobs:
           data = data.replace('std::process::Command::new("powershell")', '{ let mut cmd = std::process::Command::new("powershell");\n        use std::os::windows::process::CommandExt;\n        cmd.creation_flags(0x08000000); cmd }')
           p.write_text(data, encoding="utf-8")
           PY
+          # Carry the maintained Windows icon build files from main.
+          git fetch origin main
+          git checkout origin/main -- build.rs scripts/generate_instagram_icon.py
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("Cargo.toml")
+          text = p.read_text(encoding="utf-8")
+          if '[target.\'cfg(windows)\'.build-dependencies]' not in text:
+              text += "\n[target.'cfg(windows)'.build-dependencies]\nwinresource = \"0.1\"\n"
+          p.write_text(text, encoding="utf-8")
+          PY
+          cargo update --workspace
+          git add Cargo.toml Cargo.lock build.rs scripts/generate_instagram_icon.py
           git add src/core/config.rs src/core/i18n.rs src/ui/desktop.rs src/core/updater.rs tests/integration_tests.rs
           git diff --cached --quiet || git commit -m "Fix Korean v0.2.6 compatibility and hide updater console"
 
@@ -157,6 +170,13 @@ jobs:
           echo "push_required=true" >> "$GITHUB_OUTPUT"
           echo "changed=true" >> "$GITHUB_OUTPUT"
           echo "Rebased Korean localization onto $UPSTREAM_TAG."
+
+      - name: Generate Instagram icon for Windows executable
+        if: steps.sync.outputs.changed == 'true'
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check Pillow
+          python scripts/generate_instagram_icon.py
 
       - name: Run tests
         if: steps.sync.outputs.changed == 'true'
