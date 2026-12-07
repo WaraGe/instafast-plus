@@ -243,33 +243,8 @@ jobs:
           try {
             $names = @($archive.Entries | ForEach-Object FullName)
             if (-not ($names -contains 'instafast-plus.exe')) { throw "ZIP lacks root-level EXE" }
-            if (@($names | Where-Object { $_ -match '\\.(zip|7z|rar)        if: steps.sync.outputs.push_required == 'true'
-        shell: bash
-        env:
-          OLD_HEAD: ${{ steps.sync.outputs.old_head }}
-        run: |
-          set -euo pipefail
-          git push --force-with-lease="refs/heads/feature/korean-localization:$OLD_HEAD" origin HEAD:refs/heads/feature/korean-localization
-
-      - name: Publish or update GitHub Release
-        if: steps.sync.outputs.changed == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.release.outputs.tag }}
-          target_commitish: feature/korean-localization
-          name: InstaFast Plus ${{ steps.release.outputs.tag }} Korean Windows build
-          body: |
-            Korean Windows x64 build rebased onto upstream release ${{ steps.release.outputs.tag }}.
-            Korean localization is preserved. In-app updates point to this Korean fork.
-            No paid translation API is used. The ZIP contains the executable and documentation directly.
-          files: dist/*.zip
-          draft: false
-          prerelease: false
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
- }).Count -gt 0) { throw "Nested archive found" }
-            Write-Host "Verified ZIP entries: $($names -join ', ')"
+            if (@($names | Where-Object { $_ -match '\\.(zip|7z|rar)$' }).Count -gt 0) { throw "Nested archive found" }
+          Write-Host "Verified ZIP entries: $($names -join ', ')"
           } finally { $archive.Dispose() }
 
       - name: Push tested Korean branch
