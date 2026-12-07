@@ -33,7 +33,6 @@ pub const BUILTIN_THEME_IDS: &[&str] = &[
 #[serde(rename_all = "snake_case")]
 pub enum Language {
     PtBr,
-    #[default]
     En,
     #[default]
     Ko,
