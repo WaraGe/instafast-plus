@@ -1728,7 +1728,7 @@ fn import_followers(options: &LaunchOptions) -> anyhow::Result<()> {
     );
     let mut followers = Vec::new();
     for file in followers_files {
-        followers.extend(features::read_followers_file(&file, false)?);
+        followers.extend(features::read_followers_file(&file, false, Language::Ko)?);
         anyhow::ensure!(followers.len() <= 200_000, "목록이 20만 개 계정을 초과합니다.");
     }
     let following = features::read_followers_file(&following_file, true, options.config.language)?;
