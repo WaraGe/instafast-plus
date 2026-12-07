@@ -145,7 +145,9 @@ mod tests {
         assert!(compiled.js_end.contains("xdt_destroy_friendship"));
         assert!(!compiled.js_end.contains("/web/friendships/"));
 
-        let html = demo_sandbox::build_demo_html(&cfg);
+        let mut en_cfg = cfg.clone();
+        en_cfg.language = crate::core::config::Language::En;
+        let html = demo_sandbox::build_demo_html(&en_cfg);
         assert!(html.contains("<!DOCTYPE html>"));
         assert!(html.contains("view-feed"));
         assert!(html.contains("view-stories"));
