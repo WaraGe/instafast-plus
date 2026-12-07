@@ -662,7 +662,7 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                                 .config
                                 .active_account()
                                 .map(|a| a.proxy.clone())
-                                .filter(|p| p.enabled);
+                                .filter(|p| p.kind != ProxyKind::System);
                             let p = proxy.clone();
                             options.tokio_rt.spawn(async move {
                                 let res = fetch_public_profile_preview(
