@@ -10,6 +10,7 @@ use gtk4::prelude::*;
 use instafast_plus::core::accounts::switch_account;
 use instafast_plus::core::config::{AppConfig, ConfigStore, Language};
 use instafast_plus::core::crypto::load_or_create_vault_key;
+use instafast_plus::core::i18n::{detect_system_language, t};
 use instafast_plus::core::instance::{self, AcquireOutcome, InstanceCommand};
 use instafast_plus::core::paths::AppPaths;
 use instafast_plus::ui::LaunchOptions;
