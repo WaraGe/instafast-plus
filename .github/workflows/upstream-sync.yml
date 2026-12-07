@@ -65,43 +65,31 @@ jobs:
           target="$(git rev-parse "refs/tags/$UPSTREAM_TAG^{commit}")"
 
           if git merge-base --is-ancestor "$target" "$old_head"; then
-            echo "old_head=$old_head" >> "$GITHUB_OUTPUT"
-            echo "head=$old_head" >> "$GITHUB_OUTPUT"
-            echo "push_required=false" >> "$GITHUB_OUTPUT"
-            if [ "$RELEASE_EXISTS" = "true" ]; then
-              echo "changed=false" >> "$GITHUB_OUTPUT"
-              echo "Korean branch and release already contain $UPSTREAM_TAG."
-            else
-              echo "changed=true" >> "$GITHUB_OUTPUT"
-              echo "Upstream code is current; building the missing Korean release."
+            echo "Upstream $UPSTREAM_TAG already merged; running compatibility fixes and tests."
+          else
+            base="$(git merge-base "$old_head" "$target")"
+            if [ -z "$base" ]; then
+              echo "No common ancestor found; refusing an unsafe replacement."
+              exit 1
             fi
-            exit 0
-          fi
-
-          base="$(git merge-base "$old_head" "$target")"
-          if [ -z "$base" ]; then
-            echo "No common ancestor found; refusing an unsafe replacement."
-            exit 1
-          fi
-
-          mapfile -t commits < <(git rev-list --reverse --no-merges "$base..$old_head")
-          echo "Replaying ${#commits[@]} Korean/fork commits onto $UPSTREAM_TAG."
-
-          git checkout -B korean-rebuild "$target"
-          for commit in "${commits[@]}"; do
-            if git cherry-pick -X theirs "$commit"; then
-              echo "Applied $commit"
-            else
-              if [ -z "$(git diff --name-only --diff-filter=U)" ]; then
-                git cherry-pick --skip
-                echo "Skipped empty commit $commit"
+            mapfile -t commits < <(git rev-list --reverse --no-merges "$base..$old_head")
+            echo "Replaying ${#commits[@]} Korean/fork commits onto $UPSTREAM_TAG."
+            git checkout -B korean-rebuild "$target"
+            for commit in "${commits[@]}"; do
+              if git cherry-pick -X theirs "$commit"; then
+                echo "Applied $commit"
               else
-                echo "Cherry-pick conflict in $commit; stopping without pushing."
-                git status --short
-                exit 1
+                if [ -z "$(git diff --name-only --diff-filter=U)" ]; then
+                  git cherry-pick --skip
+                  echo "Skipped empty commit $commit"
+                else
+                  echo "Cherry-pick conflict in $commit; stopping without pushing."
+                  git status --short
+                  exit 1
+                fi
               fi
-            fi
-          done
+            done
+          fi
 
           # Reconcile Korean changes with the current upstream API.
           python3 - <<'PY'
