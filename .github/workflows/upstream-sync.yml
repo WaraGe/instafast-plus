@@ -185,6 +185,18 @@ jobs:
           python -m pip install --disable-pip-version-check Pillow
           python scripts/generate_instagram_icon.py
 
+      - name: Update lockfile for Windows icon resources
+        if: steps.sync.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo update --workspace
+          git add Cargo.lock
+          if ! git diff --cached --quiet; then
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "Lock Windows icon build dependencies"
+          fi
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Run tests
         if: steps.sync.outputs.changed == 'true'
         run: cargo test --locked
@@ -220,7 +232,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release.outputs.tag }}
-          target_commitish: ${{ steps.sync.outputs.head }}
+          target_commitish: feature/korean-localization
           name: InstaFast Plus ${{ steps.release.outputs.tag }} Korean Windows build
           body: |
             Korean Windows x64 build rebased onto upstream release ${{ steps.release.outputs.tag }}.
