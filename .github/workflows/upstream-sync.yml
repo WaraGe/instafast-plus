@@ -114,6 +114,29 @@ jobs:
           sed -i 's#https://api.github.com/repos/lucasapolinarioo/instafast-plus/releases/latest#https://api.github.com/repos/WaraGe/instafast-plus/releases/latest#' src/core/updater.rs
           grep -q 'https://api.github.com/repos/WaraGe/instafast-plus/releases/latest' src/core/updater.rs
           git add src/core/updater.rs
+          # Hide Windows PowerShell helper consoles during update installation.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("src/core/updater.rs")
+          text = p.read_text(encoding="utf-8")
+          text = text.replace('std::process::Command::new("powershell")', '{\n        use std::os::windows::process::CommandExt;\n        let mut cmd = std::process::Command::new("powershell");\n        cmd.creation_flags(0x08000000);\n        cmd\n    }')
+          p.write_text(text, encoding="utf-8")
+          # Preserve Korean as the default after upstream changes.
+          p = Path("src/core/config.rs")
+          text = p.read_text(encoding="utf-8")
+          text = text.replace('    #[default]\n    En,\n', '    En,\n')
+          if '    #[default]\n    Ko,' not in text and '    Ko,' in text:
+              text = text.replace('    Ko,', '    #[default]\n    Ko,', 1)
+          p.write_text(text, encoding="utf-8")
+          p = Path("tests/integration_tests.rs")
+          if p.exists():
+              text = p.read_text(encoding="utf-8")
+              text = text.replace("assert_eq!(cfg.language, Language::En);", "assert_eq!(cfg.language, Language::Ko);")
+              text = text.replace("assert_eq!(cfg.language, Language::PtBr);", "assert_eq!(cfg.language, Language::Ko);")
+              p.write_text(text, encoding="utf-8")
+          PY
+          git add src/core/config.rs src/core/updater.rs tests/integration_tests.rs
+          git diff --cached --quiet || git commit -m "Keep Korean defaults and hide Windows helper consoles"
 
           # Preserve this maintained workflow after replaying the fork commits.
           git checkout "$old_head" -- .github/workflows/upstream-sync.yml
