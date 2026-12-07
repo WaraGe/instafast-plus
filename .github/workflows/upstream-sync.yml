@@ -64,17 +64,17 @@ jobs:
           old_head="$(git rev-parse HEAD)"
           target="$(git rev-parse "refs/tags/$UPSTREAM_TAG^{commit}")"
 
-          if git merge-base --is-ancestor "$target" "$old_head" && [ "$RELEASE_EXISTS" = "true" ]; then
-            if [ "$RELEASE_EXISTS" = "true" ]; then
-              echo "changed=false" >> "$GITHUB_OUTPUT"
-              echo "Korean branch and release already contain $UPSTREAM_TAG."
-              exit 0
-            fi
+          if git merge-base --is-ancestor "$target" "$old_head"; then
             echo "old_head=$old_head" >> "$GITHUB_OUTPUT"
             echo "head=$old_head" >> "$GITHUB_OUTPUT"
             echo "push_required=false" >> "$GITHUB_OUTPUT"
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo "Upstream code is current; building the missing Korean release."
+            if [ "$RELEASE_EXISTS" = "true" ]; then
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              echo "Korean branch and release already contain $UPSTREAM_TAG."
+            else
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+              echo "Upstream code is current; building the missing Korean release."
+            fi
             exit 0
           fi
 
