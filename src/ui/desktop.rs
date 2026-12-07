@@ -258,7 +258,11 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
             .and_then(|part| part.parse::<u32>().ok());
         anyhow::ensure!(
             version.status.success() && major.is_some_and(|major| major >= 14),
-            "InstaFast Plus requer macOS 14 ou mais recente."
+            crate::core::i18n::tr(
+                options.config.language,
+                "InstaFast Plus requer macOS 14 ou mais recente.",
+                "InstaFast Plus requires macOS 14 or newer.",
+            )
         );
     }
     let mut event_loop = EventLoopBuilder::<DesktopEvent>::with_user_event().build();
@@ -275,7 +279,11 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
     let shell_data = tempfile::tempdir()?;
     let shell_result = build_shell(&window, shell_data.path(), proxy.clone());
     #[cfg(windows)]
-    let shell_result = shell_result.context("Falha ao iniciar a interface. Verifique se o Microsoft Edge WebView2 Runtime está instalado.");
+    let shell_result = shell_result.context(crate::core::i18n::tr(
+        options.config.language,
+        "Falha ao iniciar a interface. Verifique se o Microsoft Edge WebView2 Runtime está instalado.",
+        "Failed to start the interface. Make sure the Microsoft Edge WebView2 Runtime is installed.",
+    ));
     let shell = shell_result?;
     let mut browser = None;
     let mut tray = None;
@@ -305,9 +313,8 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
         let mut last = Instant::now();
         while let Ok(event) = progress.recv().await {
             if event.status == DownloadStatus::Completed && !event.local_path.is_empty() {
-                let _ = progress_proxy.send_event(DesktopEvent::DownloadCompleted(
-                    event.local_path.clone(),
-                ));
+                let _ = progress_proxy
+                    .send_event(DesktopEvent::DownloadCompleted(event.local_path.clone()));
             }
             if matches!(
                 event.status,
@@ -612,11 +619,17 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         Ok(())
                     }
                     Action::RemoveTrackedTarget { target_username } if !lock.is_locked() => {
-                        let account = options.config.active_account_id().unwrap_or("default");
+                        // `active_account_id` is a `String` field (not `Option`), and
+                        // `VaultService::remove_tracked_target` takes `&str` and returns
+                        // `VaultResult<()>`; the `match` arms evaluate to
+                        // `Result<(), anyhow::Error>`, so map via `anyhow::Error::from`.
                         options
                             .vault
-                            .remove_tracked_target(account, &target_username)
-                            .map_err(|err| err.to_string())
+                            .remove_tracked_target(
+                                &options.config.active_account_id,
+                                &target_username,
+                            )
+                            .map_err(anyhow::Error::from)
                     }
                     Action::ViewProfileAnonymously { username } if !lock.is_locked() => {
                         let clean = username
@@ -877,7 +890,9 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                         };
                         store.save(&next).map_err(anyhow::Error::from).map(|()| {
                             options.config = next;
-                            options.vault.set_notification_language(options.config.language);
+                            options
+                                .vault
+                                .set_notification_language(options.config.language);
                             dispatch_browser_config(
                                 browser.as_ref(),
                                 &extra.browser_nonce,
@@ -910,7 +925,8 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
                                 )
                                 .await
                                 .map_err(|e| e.to_string());
-                                let _ = upd_proxy.send_event(DesktopEvent::UpdateInstallResult(res));
+                                let _ =
+                                    upd_proxy.send_event(DesktopEvent::UpdateInstallResult(res));
                             });
                         }
                         Ok(())
@@ -967,7 +983,10 @@ pub fn run(mut options: LaunchOptions) -> anyhow::Result<()> {
             Event::UserEvent(DesktopEvent::MediaProcessed(result))
                 if extra.downloads && settings =>
             {
-                error = result.err().unwrap_or_else(|| "Arquivo salvo.".to_owned());
+                error = result.err().unwrap_or_else(|| {
+                    crate::core::i18n::tr(options.config.language, "Arquivo salvo.", "File saved.")
+                        .to_owned()
+                });
                 refresh = true;
             }
             Event::UserEvent(DesktopEvent::DownloadChanged) if extra.downloads && settings => {
@@ -1136,7 +1155,14 @@ fn apply_action(
                 UnlockOutcome::LockedOut { remaining } => {
                     bail!("Aguarde {} s.", remaining.as_secs() + 1)
                 }
-                UnlockOutcome::WrongSecret { .. } => bail!("Credencial incorreta."),
+                UnlockOutcome::WrongSecret { .. } => bail!(
+                    "{}",
+                    crate::core::i18n::tr(
+                        config.language,
+                        "Credencial incorreta.",
+                        "Incorrect credential.",
+                    )
+                ),
             }
         }
         return Ok(());
@@ -1215,7 +1241,11 @@ fn apply_action(
                 check_chat_attempt(extra)?;
                 anyhow::ensure!(
                     next_lock.try_unlock_chat("", &Zeroizing::new(current))?,
-                    "Credencial incorreta."
+                    crate::core::i18n::tr(
+                        config.language,
+                        "Credencial incorreta.",
+                        "Incorrect credential.",
+                    )
                 );
                 next_lock.relock_chat(None);
             }
@@ -1238,7 +1268,13 @@ fn apply_action(
             *settings = true;
         }
         Action::OpenProfile { username } => {
-            *pending = Some(features::profile_url(&username).context("Nome de usuário inválido.")?);
+            *pending = Some(
+                features::profile_url(&username).context(crate::core::i18n::tr(
+                    config.language,
+                    "Nome de usuário inválido.",
+                    "Invalid username.",
+                ))?,
+            );
             extra.panel = None;
             *settings = false;
         }
@@ -1269,18 +1305,30 @@ fn apply_action(
         } => {
             let id = features::thread_id(&chat)
                 .or_else(|| features::valid_chat(&chat).then_some(chat))
-                .context("Informe o link ou ID de uma conversa do Direct.")?;
+                .context(crate::core::i18n::tr(
+                    config.language,
+                    "Informe o link ou ID de uma conversa do Direct.",
+                    "Provide the link or ID of a Direct conversation.",
+                ))?;
             let was_protected = config.is_chat_locked(&id) || config.is_chat_hidden(&id);
             anyhow::ensure!(
                 lock.is_enabled() || lock.chat_lock_verifier().is_some(),
-                "Configure um PIN ou senha no App Lock para proteger conversas."
+                crate::core::i18n::tr(
+                    config.language,
+                    "Configure um PIN ou senha no App Lock para proteger conversas.",
+                    "Set up a PIN or password in App Lock to protect chats.",
+                )
             );
             if was_protected || matches!(operation, ChatOperation::Open | ChatOperation::Unprotect)
             {
                 check_chat_attempt(extra)?;
                 anyhow::ensure!(
                     lock.try_unlock_chat(&id, &Zeroizing::new(secret))?,
-                    "Credencial incorreta."
+                    crate::core::i18n::tr(
+                        config.language,
+                        "Credencial incorreta.",
+                        "Incorrect credential.",
+                    )
                 );
                 lock.relock_chat(Some(&id));
             }
@@ -1339,7 +1387,11 @@ fn apply_action(
             anyhow::ensure!(
                 lock.chat_lock_verifier().is_some()
                     || (config.locked_chats.is_empty() && config.hidden_chats.is_empty()),
-                "Defina uma credencial por conversa ou remova a proteção das conversas antes de desativar o App Lock."
+                crate::core::i18n::tr(
+                    config.language,
+                    "Defina uma credencial por conversa ou remova a proteção das conversas antes de desativar o App Lock.",
+                    "Set a per-chat credential or remove chat protection before disabling App Lock.",
+                )
             );
             let mut next_lock = lock.clone();
             let mut next = config.clone();
@@ -1520,7 +1572,11 @@ fn build_browser(
         return Ok(demo_builder.build_as_child(window)?);
     }
 
-    let account = config.active_account().context("Nenhum perfil de conta.")?;
+    let account = config.active_account().context(crate::core::i18n::tr(
+        options.config.language,
+        "Nenhum perfil de conta.",
+        "No account profile.",
+    ))?;
     let mut context = wry::WebContext::new(Some(native_profile_dir(&options.paths, &account.id)));
     let script = format!(
         r#"(() => {{
@@ -1646,7 +1702,10 @@ fn build_browser(
     if let Some(end_script) = mods_css_and_end {
         builder = builder.with_initialization_script(end_script);
     }
-    if account.proxy.kind != ProxyKind::System && !account.proxy.host.trim().is_empty() && account.proxy.port > 0 {
+    if account.proxy.kind != ProxyKind::System
+        && !account.proxy.host.trim().is_empty()
+        && account.proxy.port > 0
+    {
         let ep = wry::ProxyEndpoint {
             host: account.proxy.host.trim().to_owned(),
             port: account.proxy.port.to_string(),
@@ -1676,7 +1735,11 @@ fn build_browser(
 
     builder
         .build_as_child(window)
-        .context("Não foi possível abrir o Instagram na WebView nativa.")
+        .context(crate::core::i18n::tr(
+            options.config.language,
+            "Não foi possível abrir o Instagram na WebView nativa.",
+            "Could not open Instagram in the native WebView.",
+        ))
 }
 
 fn grant_read_receipt(
@@ -1690,17 +1753,33 @@ fn grant_read_receipt(
             && !options.is_demo
             && options.config.ghost_direct
             && options.config.manual_mark_read,
-        "Ative a confirmação manual de leitura no Modo Fantasma do Direct."
+        crate::core::i18n::tr(
+            options.config.language,
+            "Ative a confirmação manual de leitura no Modo Fantasma do Direct.",
+            "Enable manual read confirmation in Direct Ghost Mode.",
+        )
     );
     let page = browser
         .as_ref()
-        .context("Abra uma conversa no Direct.")?
+        .context(crate::core::i18n::tr(
+            options.config.language,
+            "Abra uma conversa no Direct.",
+            "Open a Direct conversation.",
+        ))?
         .url()?;
-    let thread = features::thread_id(&page).context("Abra uma conversa no Direct.")?;
+    let thread = features::thread_id(&page).context(crate::core::i18n::tr(
+        options.config.language,
+        "Abra uma conversa no Direct.",
+        "Open a Direct conversation.",
+    ))?;
     anyhow::ensure!(
         !(options.config.is_chat_locked(&thread) || options.config.is_chat_hidden(&thread))
             || extra.allowed_chat.as_deref() == Some(thread.as_str()),
-        "Desbloqueie a conversa primeiro."
+        crate::core::i18n::tr(
+            options.config.language,
+            "Desbloqueie a conversa primeiro.",
+            "Unlock the chat first.",
+        )
     );
     extra.receipt = Some(features::ReceiptGrant {
         thread: thread.clone(),
@@ -1714,14 +1793,22 @@ fn grant_read_receipt(
 
 fn import_followers(options: &LaunchOptions) -> anyhow::Result<()> {
     let Some(followers_files) = rfd::FileDialog::new()
-        .set_title("Selecionar todos os arquivos de seguidores")
+        .set_title(crate::core::i18n::tr(
+            options.config.language,
+            "Selecionar todos os arquivos de seguidores",
+            "Select all follower files",
+        ))
         .add_filter("JSON", &["json"])
         .pick_files()
     else {
         return Ok(());
     };
     let Some(following_file) = rfd::FileDialog::new()
-        .set_title("Selecionar arquivo de contas seguidas")
+        .set_title(crate::core::i18n::tr(
+            options.config.language,
+            "Selecionar arquivo de contas seguidas",
+            "Select following file",
+        ))
         .add_filter("JSON", &["json"])
         .pick_file()
     else {
@@ -1729,14 +1816,22 @@ fn import_followers(options: &LaunchOptions) -> anyhow::Result<()> {
     };
     anyhow::ensure!(
         !followers_files.is_empty() && followers_files.len() <= 20,
-        "Selecione de 1 a 20 arquivos."
+        crate::core::i18n::tr(
+            options.config.language,
+            "Selecione de 1 a 20 arquivos.",
+            "Select from 1 to 20 files.",
+        )
     );
     let mut followers = Vec::new();
     for file in followers_files {
-        followers.extend(features::read_followers_file(&file, false)?);
+        followers.extend(features::read_followers_file(
+            &file,
+            false,
+            options.config.language,
+        )?);
         anyhow::ensure!(followers.len() <= 200_000, "A lista excede 200 mil contas.");
     }
-    let following = features::read_followers_file(&following_file, true)?;
+    let following = features::read_followers_file(&following_file, true, options.config.language)?;
     anyhow::ensure!(following.len() <= 200_000, "A lista excede 200 mil contas.");
     options.vault.sync_follower_usernames(
         &options.config.active_account_id,
@@ -1751,7 +1846,11 @@ fn export_preferences(config: &AppConfig, secret: &str, confirm: &str) -> anyhow
 
     anyhow::ensure!(
         secret.chars().count() >= 8 && secret == confirm,
-        "Use uma senha de backup com pelo menos 8 caracteres e confirme-a."
+        crate::core::i18n::tr(
+            config.language,
+            "Use uma senha de backup com pelo menos 8 caracteres e confirme-a.",
+            "Use a backup password of at least 8 characters and confirm it.",
+        )
     );
     let Some(path) = rfd::FileDialog::new()
         .add_filter("InstaFast Backup", &["ifbackup"])
@@ -1760,8 +1859,19 @@ fn export_preferences(config: &AppConfig, secret: &str, confirm: &str) -> anyhow
     else {
         return Ok(());
     };
-    anyhow::ensure!(!path.exists(), "Escolha um novo arquivo de backup.");
-    let temp = tempfile::tempdir_in(path.parent().context("Diretório de backup inválido.")?)?;
+    anyhow::ensure!(
+        !path.exists(),
+        crate::core::i18n::tr(
+            config.language,
+            "Escolha um novo arquivo de backup.",
+            "Choose a new backup file.",
+        )
+    );
+    let temp = tempfile::tempdir_in(path.parent().context(crate::core::i18n::tr(
+        config.language,
+        "Diretório de backup inválido.",
+        "Invalid backup directory.",
+    ))?)?;
     let mut export_options = BackupExportOptions::new(secret, false, None);
     let mut filtered = AppConfig::default();
     apply_imported_preferences(&mut filtered, config);
@@ -1822,10 +1932,18 @@ fn cancel_media(options: &LaunchOptions, id: i64) -> anyhow::Result<()> {
         .vault
         .downloads()
         .get_download(id)?
-        .context("Download não encontrado.")?;
+        .context(crate::core::i18n::tr(
+            options.config.language,
+            "Download não encontrado.",
+            "Download not found.",
+        ))?;
     anyhow::ensure!(
         job.account_id == options.config.active_account_id,
-        "Download não encontrado."
+        crate::core::i18n::tr(
+            options.config.language,
+            "Download não encontrado.",
+            "Download not found.",
+        )
     );
     options.vault.cancel_download(id);
     Ok(())
@@ -1836,11 +1954,19 @@ fn queue_media_probe(
     browser: Option<&WebView>,
     proxy: EventLoopProxy<DesktopEvent>,
 ) -> anyhow::Result<()> {
-    let view = browser.context("Abra um post, Reel ou Story para salvar a mídia exibida.")?;
+    let view = browser.context(crate::core::i18n::tr(
+        options.config.language,
+        "Abra um post, Reel ou Story para salvar a mídia exibida.",
+        "Open a post, Reel or Story to save the displayed media.",
+    ))?;
     let page = view.url()?;
     anyhow::ensure!(
         !options.is_demo && features::is_post_route(&page),
-        "Abra um post, Reel ou Story para salvar a mídia exibida."
+        crate::core::i18n::tr(
+            options.config.language,
+            "Abra um post, Reel ou Story para salvar a mídia exibida.",
+            "Open a post, Reel or Story to save the displayed media.",
+        )
     );
     let account = options.config.active_account_id.clone();
     view.evaluate_script_with_callback(features::MEDIA_SCRIPT, move |data| {
@@ -1861,11 +1987,19 @@ fn queue_displayed_media(options: &LaunchOptions, page: &str, data: &str) -> any
     items.retain(|item| crate::vault::downloads::is_displayed_media_url(&item.url));
     anyhow::ensure!(
         !items.is_empty(),
-        "Nenhuma mídia disponível neste conteúdo."
+        crate::core::i18n::tr(
+            options.config.language,
+            "Nenhuma mídia disponível neste conteúdo.",
+            "No media available in this content.",
+        )
     );
     let confirm = rfd::MessageDialog::new()
         .set_title("InstaFast Plus")
-        .set_description(format!("Salvar {} item(ns) da mídia exibida?", items.len()))
+        .set_description(crate::core::i18n::tr(
+            options.config.language,
+            &format!("Salvar {} item(ns) da mídia exibida?", items.len()),
+            &format!("Save {} displayed media item(s)?", items.len()),
+        ))
         .set_buttons(rfd::MessageButtons::OkCancel)
         .show();
     if confirm == rfd::MessageDialogResult::Ok {
@@ -1904,16 +2038,20 @@ fn process_local_media(
 ) -> anyhow::Result<()> {
     use crate::vault::ffmpeg::{self, AudioFormat};
 
-    let ffmpeg_bin = ffmpeg::resolve_ffmpeg(Some(&options.paths.state))
-        .context("Instale o FFmpeg ou defina INSTAFAST_FFMPEG para processar mídia.")?;
+    let ffmpeg_bin =
+        ffmpeg::resolve_ffmpeg(Some(&options.paths.state)).context(crate::core::i18n::tr(
+            options.config.language,
+            "Instale o FFmpeg ou defina INSTAFAST_FFMPEG para processar mídia.",
+            "Install FFmpeg or set INSTAFAST_FFMPEG to process media.",
+        ))?;
     let Some(input) = rfd::FileDialog::new()
         .set_title(if mux {
-            "Escolher vídeo"
+            crate::core::i18n::tr(options.config.language, "Escolher vídeo", "Choose video")
         } else {
-            "Escolher mídia"
+            crate::core::i18n::tr(options.config.language, "Escolher mídia", "Choose media")
         })
         .add_filter(
-            "Mídia",
+            crate::core::i18n::tr(options.config.language, "Mídia", "Media"),
             &["mp4", "mov", "webm", "mkv", "mp3", "m4a", "wav", "ogg"],
         )
         .pick_file()
@@ -1922,8 +2060,15 @@ fn process_local_media(
     };
     let audio = if mux {
         let Some(audio) = rfd::FileDialog::new()
-            .set_title("Escolher áudio")
-            .add_filter("Áudio", &["mp3", "m4a", "wav", "ogg", "aac", "opus"])
+            .set_title(crate::core::i18n::tr(
+                options.config.language,
+                "Escolher áudio",
+                "Choose audio",
+            ))
+            .add_filter(
+                crate::core::i18n::tr(options.config.language, "Áudio", "Audio"),
+                &["mp3", "m4a", "wav", "ogg", "aac", "opus"],
+            )
             .pick_file()
         else {
             return Ok(());
@@ -1934,8 +2079,15 @@ fn process_local_media(
     };
     let extension = if mux { "mp4" } else { "mp3" };
     let Some(output) = rfd::FileDialog::new()
-        .set_title("Salvar mídia")
-        .add_filter("Arquivo de mídia", &[extension])
+        .set_title(crate::core::i18n::tr(
+            options.config.language,
+            "Salvar mídia",
+            "Save media",
+        ))
+        .add_filter(
+            crate::core::i18n::tr(options.config.language, "Arquivo de mídia", "Media file"),
+            &[extension],
+        )
         .set_file_name(format!("instafast.{extension}"))
         .save_file()
     else {
@@ -1943,11 +2095,23 @@ fn process_local_media(
     };
     anyhow::ensure!(
         output.is_absolute() && !output.exists(),
-        "Escolha um novo arquivo de saída."
+        crate::core::i18n::tr(
+            options.config.language,
+            "Escolha um novo arquivo de saída.",
+            "Choose a new output file.",
+        )
     );
+    // `Language` is `Copy`; hoist it out of `options` so the spawned future owns
+    // everything it touches (`Runtime::spawn` requires `F: Send + 'static`, so
+    // the `&LaunchOptions` borrow cannot escape into the async block).
+    let lang = options.config.language;
     options.tokio_rt.spawn(async move {
         let result = async {
-            let parent = output.parent().context("Diretório de saída inválido.")?;
+            let parent = output.parent().context(crate::core::i18n::tr(
+                lang,
+                "Diretório de saída inválido.",
+                "Invalid output directory.",
+            ))?;
             let temp = tempfile::tempdir_in(parent)?;
             let generated = temp.path().join(format!("media.{extension}"));
             if let Some(audio) = audio {
@@ -2122,10 +2286,7 @@ fn hydrate_anti_delete_to_browser(
                             || lower.contains("/v/t42")
                             || lower.contains("video_mp4");
                         let stripped = raw.strip_suffix("#if-video").unwrap_or(&raw).to_owned();
-                        (
-                            Some(stripped),
-                            Some(if is_vid { "video" } else { "image" }),
-                        )
+                        (Some(stripped), Some(if is_vid { "video" } else { "image" }))
                     }
                     None => (None, None),
                 };
@@ -2242,15 +2403,17 @@ fn handle_desktop_js_event(
                     &account_id,
                 );
             } else {
-                let _ = options.vault.record_direct_message(&RecordDirectMessageInput {
-                    account_id,
-                    thread_id,
-                    message_id,
-                    sender,
-                    content: text.unwrap_or_default(),
-                    media_url: stored_url,
-                    timestamp: now_ts,
-                });
+                let _ = options
+                    .vault
+                    .record_direct_message(&RecordDirectMessageInput {
+                        account_id,
+                        thread_id,
+                        message_id,
+                        sender,
+                        content: text.unwrap_or_default(),
+                        media_url: stored_url,
+                        timestamp: now_ts,
+                    });
             }
         }
         JsEvent::AntiViewOnceCapture {
@@ -2450,15 +2613,18 @@ fn handle_desktop_js_event(
             );
         }
         JsEvent::UnfollowProgress {
-            message,
-            running,
-            ..
+            message, running, ..
         } => {
             extra.unfollow_running = running;
             extra.unfollow_status = message;
         }
         JsEvent::ViewerProfileUpdate { .. } => {
-            hydrate_anti_delete_to_browser(&options.vault, browser, &extra.browser_nonce, &account_id);
+            hydrate_anti_delete_to_browser(
+                &options.vault,
+                browser,
+                &extra.browser_nonce,
+                &account_id,
+            );
         }
         JsEvent::IgProfileSearchResult {
             profiles, error, ..
