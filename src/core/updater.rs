@@ -296,7 +296,9 @@ fn install_staged_package(
         escape_ps(pkg_path),
         escape_ps(&extract_dir)
     );
-    let status = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = std::process::Command::new("powershell");
+    let status = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = std::process::Command::new("powershell");
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); cmd };
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000); cmd };
         use std::os::windows::process::CommandExt;
@@ -329,7 +331,9 @@ fn install_staged_package(
         escape_ps(&current_exe)
     );
     std::fs::write(&script_path, script)?;
-    { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = std::process::Command::new("powershell");
+    { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = { let mut cmd = std::process::Command::new("powershell");
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); cmd };
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000); cmd };
         use std::os::windows::process::CommandExt;
