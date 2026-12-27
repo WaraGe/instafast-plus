@@ -4,7 +4,7 @@
 
 # InstaFast Plus
 
-InstaFast Plus is a Rust desktop client for Instagram with per-account browser sessions and an encrypted SQLCipher vault.
+InstaFast Plus is a desktop client for Instagram. Switch between separate account profiles, download media, and keep an encrypted local archive of Direct messages.
 
 <p align="center">
   <img src="assets/screenshot-home.jpg" alt="InstaFast Plus Home" width="860" />
@@ -18,43 +18,14 @@ InstaFast Plus is a Rust desktop client for Instagram with per-account browser s
 | Windows x86_64 | WebView2 | Credential Manager | ZIP containing the executable |
 | macOS 14+ (Apple Silicon and Intel) | WKWebView | Keychain | ZIP containing the app bundle |
 
-Windows and macOS run the same injected mod and IPC engine (`js_start`, `js_end`, `themes`) as Linux, providing full feature parity across Ghost Mode (Ghost Story, Ghost Direct, inline double-check manual mark-as-read, Anti-Typing, Ghost Live, presence hiding), native inline media and full-carousel downloads, Story audio muxing, 3-second post-download open/folder bar, long-press HD profile pictures, Direct Anti-Delete archival and inline preservation, View-Once captures, live Unfollow Tracker sync and paced batch unfollowing, the authenticated + anonymous block vs deleted account checker, live `Ctrl+K` / `Cmd+K` profile search, inline translation, per-account proxy and session isolation with logout, encrypted `.ifbackup` preferences, and App Lock / per-chat protection.
-
-Only OS-level integrations differ: Linux uses WebKitGTK native content-blocker rules alongside JS/DOM filtering and supports `fprintd`/`polkit` biometric unlock, while Windows and macOS use JS/DOM filtering inside WebView2/WKWebView and PIN/password App Lock.
-
 WebView data stays local to its platform and profile. Sign in again when moving between Linux, Windows, and macOS.
 
 ## Features
 
-### Privacy and Ghost Mode
-
-- Ghost Story blocks REST and GraphQL story-seen mutations (`PolarisStoriesV3SeenMutation`, `StoriesUpdateSeenStateMutation`, and legacy `/stories/reel/seen`).
-- Ghost Direct blocks HTTP, GraphQL, and binary MQTT/LightSpeed WebSocket read receipts.
-- Manual mark-as-read adds an inline double-check button to both full-screen Direct and the minimized feed chat popup.
-- Anti-typing, Ghost Live, and online presence suppression block outgoing typing, live heartbeat, and activity requests.
-- App Lock and per-chat lock protect the window or individual Direct threads with a PIN or password (PBKDF2-HMAC-SHA256) and optional Linux biometric unlock (`fprintd`).
-
-### Media downloads and viewing
-
-- Native-style download icons sit directly inside feed posts, Stories, Reels, and Direct messages.
-- Carousel posts open a menu to download either the active slide or every photo and video in the carousel.
-- Story downloads support audio muxing via `ffmpeg` when music is attached.
-- Completed downloads show a 3-second action bar to open the saved file or its folder.
-- Clicking a profile picture opens Stories as usual; clicking and holding opens the full-resolution profile photo (`profile_pic_url_hd`).
-
-### Direct Anti-Delete and encrypted vault
-
-- Incoming Direct messages and media are archived locally in an encrypted SQLCipher database so unsent messages stay visible inline.
-- View-once media can be archived locally for replay inside the native viewer.
-- Encrypted `.ifbackup` (AES-256-GCM) export and import cover local settings and vault data.
-
-### Feed, navigation, and account tools
-
-- Content blockers and DOM collapse rules hide feed, Story, Reels, and Shopping ads without breaking Instagram's virtualized feed scroll.
-- `Ctrl+K` opens the command palette with live Instagram profile search.
-- Unfollow Tracker syncs followers and following lists, lists non-reciprocal accounts, and supports paced batch unfollowing with automatic GraphQL fallback and cooldowns.
-- Block checker runs an authenticated probe plus a zero-cookie public check to distinguish blocked accounts from deleted or deactivated profiles.
-- Multi-account profiles isolate WebKit cookies, storage, proxies, and vault namespaces, with a built-in logout action for the active account.
+- **Privacy** — Control read receipts, Story views, typing indicators, and online status. Mark chats as read manually or lock the app and individual chats with a PIN.
+- **Media** — Save posts, Reels, Stories, and Direct attachments. Download one carousel slide or the entire post. Story downloads with music use `ffmpeg`.
+- **Local archive** — Store incoming messages and media in an encrypted SQLCipher vault. Export and restore settings and vault data with encrypted `.ifbackup` files.
+- **Navigation** — Press `Ctrl+K` to search profiles. Filter ads, track follower changes, and switch accounts with separate cookies, storage, and vaults.
 
 ## System requirements (Linux)
 
