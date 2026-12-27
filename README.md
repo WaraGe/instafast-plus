@@ -1,8 +1,12 @@
+<div align="center">
+
 <p align="center">
   <img src="assets/icon-512.png" width="112" alt="InstaFast Plus" />
 </p>
 
 # InstaFast Plus
+
+**English** · [한국어](README.ko.md)
 
 InstaFast Plus is a desktop client for Instagram. Switch between separate account profiles, download media, and keep an encrypted local archive of Direct messages.
 
@@ -94,3 +98,5 @@ On Linux, run `target/release/instafast-plus` after installing the system depend
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+</div>
